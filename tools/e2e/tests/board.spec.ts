@@ -67,3 +67,49 @@ test('karty listy „tylko podgląd” nie dają się chwycić', async ({ browse
     await server.resetSharedRoles(workspace);
   }
 });
+
+test('„⛶ Pełny ekran” przykrywa aplikację tablicą; przeciąganie działa w nim, Esc, przycisk i otwarcie karty z niego wychodzą', async ({ page, server }) => {
+  await openApp(page);
+  const title = unique('Karta');
+  await page.getByRole('textbox', { name: 'Dodaj zadanie na dziś' }).fill(title);
+  await page.keyboard.press('Enter');
+  await server.waitForTask(title);
+
+  await page.goto('/#/board');
+  const view = page.getByTestId('board-view');
+  const full = page.getByTestId('board-full');
+  const todo = page.getByRole('region', { name: 'Kolumna Do zrobienia' });
+  const doing = page.getByRole('region', { name: 'Kolumna W trakcie' });
+  await expect(todo.locator('[data-card]').filter({ hasText: title })).toBeVisible();
+
+  // Warstwa na całe okno (pasek boczny pod nią).
+  await full.click();
+  await expect(view).toHaveAttribute('data-full', 'true');
+  await expect(full).toHaveText('✕ Zamknij pełny ekran');
+  const size = page.viewportSize()!;
+  expect(await view.boundingBox()).toMatchObject({ x: 0, y: 0, width: size.width, height: size.height });
+  expect(await page.evaluate((y) => !!document.elementFromPoint(5, y)?.closest('[data-testid="board-view"]'), size.height / 2)).toBe(true);
+
+  // Przeciągnięcie karty w pełnym ekranie zmienia status i nie wychodzi z niego.
+  await drag(page, await center(todo.locator('[data-card]').filter({ hasText: title })), await center(doing.locator('header')));
+  await server.waitForTask(title, (t) => t.status === 'in_progress');
+  await expect(view).toHaveAttribute('data-full', 'true');
+
+  await page.locator('body').click({ position: { x: 5, y: size.height - 5 } });
+  await page.keyboard.press('Escape');
+  await expect(view).not.toHaveAttribute('data-full');
+  await expect(full).toHaveText('⛶ Pełny ekran');
+
+  // Przycisk zamyka tak samo.
+  await full.click();
+  await expect(view).toHaveAttribute('data-full', 'true');
+  await full.click();
+  await expect(view).not.toHaveAttribute('data-full');
+
+  // Panel zadania jest poza warstwą — klik w kartę wychodzi z pełnego ekranu i otwiera zadanie.
+  await full.click();
+  await expect(view).toHaveAttribute('data-full', 'true');
+  await doing.locator('[data-card]').filter({ hasText: title }).click();
+  await expect(view).not.toHaveAttribute('data-full');
+  await expect(page.locator('[data-task-panel]')).toBeVisible();
+});

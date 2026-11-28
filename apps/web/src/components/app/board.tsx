@@ -5,13 +5,14 @@
  * atrybut kolumny i kolejność (`board_sort_key`), szybkie dodanie u góry kolumny z atrybutem
  * kolumny, zwijanie kolumn. Tryb „Własne”: kolumny listy tablicy (`lists.board_columns`) —
  * dodawanie, zmiana nazwy, usuwanie (z cofnięciem) i przeciąganie kolumn za uchwyt. Warunek z PoC-5: kolumna rysuje porcję kart (`PAGE`) — tylko one są
- * sortowalne, reszta po „Pokaż więcej”.
+ * sortowalne, reszta po „Pokaż więcej”. „⛶ Pełny ekran” (jak w kalendarzu i osi czasu) przykrywa aplikację
+ * tablicą; Esc, przycisk albo otwarcie zadania z karty z niego wychodzą.
  */
 import { closestCenter, closestCorners, DndContext, KeyboardSensor, PointerSensor, pointerWithin, useDroppable, useSensor, useSensors, type CollisionDetection, type DragEndEvent } from "@dnd-kit/core";
 import { horizontalListSortingStrategy, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { addBoardColumnOps, BOARD_BY, type BoardColumnDef, type TaskOp, boardColumns, boardDropOps, describeRecurrence, moveBoardColumnOps, removeBoardColumnOps, renameBoardColumnOps, isOpen, PRIORITY, relativeDay, tagsForWorkspace, type BoardBy, type BoardColumn, type LocalDate, type SmartBoard, type ViewContext, type ViewTask } from "@taskplanner/core";
-import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 import { listEditable, type AppData } from "@/lib/app-data";
 
@@ -60,11 +61,15 @@ interface ColumnEdit {
   onRemove: () => void;
 }
 
+/** Wyjście z pełnego ekranu tablicy przed otwarciem zadania (panel zadania jest poza warstwą). */
+const LeaveFull = createContext<() => void>(() => undefined);
+
 /** Klawiatura na karcie: Spacja podnosi / upuszcza, Enter (poza przeciąganiem) otwiera zadanie. */
 const KEYBOARD_CODES = { start: ["Space"], cancel: ["Escape"], end: ["Space", "Enter"] };
 
 const Card = memo(function Card({ task, column, by, today, tags, listName, parentTitle, progress }: { task: ViewTask; column: string; by: BoardBy; today: LocalDate; tags: readonly { id: string; name: string; color: string | null }[]; listName?: string; parentTitle?: string; progress?: { done: number; total: number } }) {
   const { openTask, select, selectedIds, data } = useAppEnv();
+  const leaveFull = useContext(LeaveFull);
   const { toggle } = useTaskActions();
   // Karta listy „tylko podgląd” nie daje się chwycić, ale zostaje miejscem upuszczenia innych.
   const readOnly = !listEditable(data, task.listId);
@@ -82,6 +87,7 @@ const Card = memo(function Card({ task, column, by, today, tags, listName, paren
         if (e.key === "Enter" && e.target === e.currentTarget) {
           e.preventDefault();
           select(task.id);
+          leaveFull();
           openTask(task.id);
           return;
         }
@@ -91,6 +97,7 @@ const Card = memo(function Card({ task, column, by, today, tags, listName, paren
       onClick={(e) => {
         if (e.ctrlKey || e.metaKey) return select(task.id, "toggle");
         select(task.id);
+        leaveFull();
         openTask(task.id);
       }}
       className={`${readOnly ? "cursor-pointer" : "cursor-grab"} rounded-md border border-l-4 border-[var(--line)] bg-[var(--surface)] px-2.5 py-2 text-sm shadow-sm ${isDragging ? "opacity-40" : ""} ${selectedIds.has(task.id) ? "ring-2 ring-[var(--accent)]" : ""}`}
@@ -429,7 +436,45 @@ export function Board({
     }
   };
 
+  // Pełny ekran: tablica przykrywa aplikację (warstwa `fixed`, przewijana), a przeglądarka — o ile pozwoli —
+  // przechodzi w tryb pełnoekranowy. Szybkie dodawanie i dymki leżą nad warstwą.
+  const [full, setFull] = useState(false);
+  const enterFull = () => {
+    setFull(true);
+    void document.documentElement.requestFullscreen?.().catch(() => undefined);
+  };
+  const exitFull = useCallback(() => {
+    setFull(false);
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+  }, []);
+  // Esc w trybie pełnoekranowym przeglądarki zamyka go sam — wtedy wraca też zwykły układ.
+  useEffect(() => {
+    const onChange = () => {
+      if (!document.fullscreenElement) setFull(false);
+    };
+    document.addEventListener("fullscreenchange", onChange);
+    return () => {
+      document.removeEventListener("fullscreenchange", onChange);
+      if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+    };
+  }, []);
+  // Esc bez przeglądarkowego pełnego ekranu — poza polami, okienkami i przeciąganiem z klawiatury (tam Esc je anuluje).
+  const dragging = useRef(false);
+  useEffect(() => {
+    if (!full) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || dragging.current) return;
+      const t = e.target;
+      if (t instanceof HTMLElement && (t.isContentEditable || t.closest("input, textarea, select, [role=dialog], [role=menu]"))) return;
+      e.preventDefault();
+      exitFull();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [full, exitFull]);
+
   const onDragEnd = ({ active, over }: DragEndEvent) => {
+    dragging.current = false;
     if (!over) return;
     const dragged = active.data.current as CardData | ColumnDragData | undefined;
     if (dragged && "kind" in dragged) {
@@ -462,7 +507,8 @@ export function Board({
   };
 
   return (
-    <div className="flex min-h-0 flex-col gap-2">
+    <LeaveFull.Provider value={exitFull}>
+    <div className={`flex min-h-0 flex-col gap-2 ${full ? "fixed inset-0 z-[25] overflow-auto bg-[var(--background)] p-3" : ""}`} data-testid="board-view" data-full={full || undefined}>
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <span className="text-[var(--muted)]">Kolumny:</span>
         <Select aria-label="Kryterium kolumn" value={by} onChange={(e) => onBy(e.target.value as BoardBy)} className="py-1 text-xs">
@@ -484,11 +530,12 @@ export function Board({
         ) : null}
         {by === "status" && doneNote ? <span className="text-[var(--muted)]">{doneNote}</span> : null}
         {custom && owner ? <span className="text-[var(--muted)]">Kolumny listy „{owner.kind === "inbox" ? "Inbox" : owner.name}” — przeciągnij ⠿, by zmienić kolejność</span> : null}
-        {custom && owner && !columnsLocked ? (
-          <div className="ml-auto">
-            <AddColumn onAdd={(name) => editColumns((current) => addBoardColumnOps(owner.id, current, name))} />
-          </div>
-        ) : null}
+        <div className="ml-auto flex items-center gap-2">
+          {custom && owner && !columnsLocked ? <AddColumn onAdd={(name) => editColumns((current) => addBoardColumnOps(owner.id, current, name))} /> : null}
+          <Button className="py-1 text-xs" onClick={full ? exitFull : enterFull} title={full ? "Zamknij pełny ekran (Esc)" : "Tablica na cały ekran"} data-testid="board-full">
+            {full ? "✕ Zamknij pełny ekran" : "⛶ Pełny ekran"}
+          </Button>
+        </div>
       </div>
       {locked || !canAdd(smart) ? null : (
         <div className="max-w-xl">
@@ -500,7 +547,13 @@ export function Board({
           Własne kolumny należą do listy — otwórz listę i przełącz ją na „Tablica”.
         </p>
       ) : null}
-      <DndContext sensors={sensors} collisionDetection={collision} onDragEnd={onDragEnd}>
+      <DndContext
+        sensors={sensors}
+        collisionDetection={collision}
+        onDragStart={() => void (dragging.current = true)}
+        onDragCancel={() => void (dragging.current = false)}
+        onDragEnd={onDragEnd}
+      >
         {/* Kolumna bez wartości stoi w miejscu, przewijają się pozostałe (na wąskim ekranie — całość). */}
         <div className="flex gap-3 overflow-x-auto pb-4 sm:overflow-visible sm:pb-0" data-testid="board">
           {pinned ? (
@@ -534,5 +587,6 @@ export function Board({
         </div>
       </DndContext>
     </div>
+    </LeaveFull.Provider>
   );
 }
