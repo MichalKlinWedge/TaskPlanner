@@ -1,4 +1,5 @@
 [
+  {"version":"0.48.15.2","kind":"z","date":"2026-11-28","title":"Oś czasu: na pasku zadania zbiorczego z postępem znów widać jego nazwę"},
   {"version":"0.48.15.1","kind":"z","date":"2026-11-28","title":"Web: oś czasu — kolumny „Dni” i „Zapas” można poszerzać, tytuł paska od lewej z pełną nazwą w dymku"},
   {"version":"0.48.15.0","kind":"w","date":"2026-11-28","title":"Przypomnienia: opcja „Jutro” w „Przypomnij za” — jutro o tej samej godzinie"},
   {"version":"0.48.14.0","kind":"w","date":"2026-11-28","title":"Web: oś czasu — dodawanie zadań do projektu i podzadań przyciskiem „+” w wierszu"},

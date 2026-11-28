@@ -303,12 +303,15 @@ function ProjectFilter({ projects, hidden, onChange }: { projects: readonly Filt
   );
 }
 
-/** Pasek: tytuł od lewej (pełny w dymku), ukończone przekreślone, naruszenie na czerwono, ścieżka krytyczna (gdy włączona) na pomarańczowo. */
+/**
+ * Pasek: tytuł od lewej (pełny w dymku), ukończone przekreślone, naruszenie na czerwono, ścieżka krytyczna (gdy włączona) na pomarańczowo.
+ * `relative z-[2]` jak domyślne `.wx-content` SVAR — inaczej absolutny `.wx-progress-wrapper` (pasek z postępem, np. zbiorczy) zasłania tytuł.
+ */
 function Bar({ data }: { data: ITask }) {
   const tone = data.violated ? "tp-gantt-violated" : data.critical ? "tp-gantt-critical" : "";
   return (
     <div
-      className={`h-full w-full truncate px-1 text-left text-[11px] leading-[inherit] ${tone} ${data.done ? "line-through opacity-70" : ""}`}
+      className={`relative z-[2] h-full w-full truncate px-1 text-left text-[11px] leading-[inherit] ${tone} ${data.done ? "line-through opacity-70" : ""}`}
       title={`${data.violated ? "⚠ " : ""}${data.text ?? ""}`}
       data-violated={data.violated || undefined}
       data-critical={data.critical || undefined}
