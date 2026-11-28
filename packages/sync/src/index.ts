@@ -22,6 +22,7 @@ export {
   type TableSpec,
 } from './specs.ts';
 export { purgeTasks, type PurgeOptions } from './purge.ts';
+export { readListMoveImpact } from './list-move.ts';
 export { readProjectSource } from './templates.ts';
 export { readTakeOverUsage } from './take-over.ts';
 export { createTaskCache, TASK_COLUMNS, TRASH_SQL, type TaskCache, type TaskEntry } from './task-cache.ts';

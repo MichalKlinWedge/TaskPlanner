@@ -87,6 +87,8 @@ export class ReadOnlyScopeError extends Error {
 
 /** Tabele z kolumną `task_id` (dzieci zadania) — do czyszczenia danych ukrytych list. */
 const TASK_CHILD_TABLES = SYNCED_TABLES.filter((t) => (TABLES[t].columns as readonly string[]).includes('task_id'));
+/** Dzieci zadań z zakresem zadania (bez osobistych, np. `notifications`). */
+const TASK_SCOPED_TABLES = TASK_CHILD_TABLES.filter((t) => TABLES[t].scope === 'derived');
 
 export class SyncEngine {
   readonly db: LocalDb;
@@ -227,6 +229,7 @@ export class SyncEngine {
       const unknown = Object.keys(patch).filter((f) => !allowed.includes(f));
       if (unknown.length) throw new Error(`Pola spoza ${table}: ${unknown.join(', ')}`);
     }
+    let movedLists = false;
     const stamps = await this.db.transaction(async (tx) => {
       const out: Hlc[] = [];
       // Przestrzeń udostępniona do podglądu: serwer i tak odrzuci zmianę (TP003), więc nie zapisujemy jej lokalnie.
@@ -259,6 +262,10 @@ export class SyncEngine {
         }
         await this.upsert(tx, table, row);
         await tx.run('insert into _outbox (op_id, tbl, row_id, data, hlc) values (?, ?, ?, ?, ?)', [uuidv7(this.now()), table, id, JSON.stringify(patch), stamp]);
+        if (table === 'lists' && current && current.scope_id !== row.scope_id) {
+          await this.moveListScope(tx, id, String(row.scope_id));
+          movedLists = true;
+        }
         out.push(stamp);
       }
       await this.setMeta(tx, 'clock', this.clock.last);
@@ -266,6 +273,7 @@ export class SyncEngine {
     });
     const changes: ChangeSet = new Map();
     for (const { table, id } of ops) addChange(changes, table, id);
+    if (movedLists) for (const table of ['tasks', 'task_dependencies', ...TASK_SCOPED_TABLES] as const) addChange(changes, table, null);
     this.notify(changes);
     if (this.options.autoSync !== false) this.requestSync();
     return stamps;
@@ -274,6 +282,18 @@ export class SyncEngine {
   /** Miękkie usunięcie (`deleted_at`). */
   remove(table: SyncedTable, id: string): Promise<Hlc> {
     return this.mutate(table, id, { deleted_at: new Date(this.now()).toISOString() });
+  }
+
+  /**
+   * Lista przeniesiona do innej przestrzeni: zadania, ich wiersze i zależności dostają nowy zakres od
+   * razu (widoki filtrują po przestrzeni), bez outboxu — jak `cascade_list` / `cascade_task` w bazie.
+   * Zależności z zadaniami spoza listy usuwa dopiero serwer (wracają przy synchronizacji).
+   */
+  private async moveListScope(tx: LocalDb, listId: string, scopeId: string) {
+    const inList = 'select id from tasks where list_id = ?';
+    await tx.run('update tasks set scope_id = ? where list_id = ?', [scopeId, listId]);
+    for (const table of TASK_SCOPED_TABLES) await tx.run(`update ${table} set scope_id = ? where task_id in (${inList})`, [scopeId, listId]);
+    await tx.run(`update task_dependencies set scope_id = ? where predecessor_id in (${inList})`, [scopeId, listId]);
   }
 
   /** Zakres wiersza liczony lokalnie jak w triggerach bazy (UI filtruje po przestrzeni przed synchronizacją). */

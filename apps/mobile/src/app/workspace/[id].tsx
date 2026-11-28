@@ -3,7 +3,7 @@
  * i projekty z nazwą, kolorem, rodzajem, kolejnością, archiwizacją i datami projektu (bez przesuwania zadań). Szybkie zadanie do Inboxu —
  * do sprawdzenia kryterium MVP-1 (zadanie z trybu samolotowego na serwerze po włączeniu sieci).
  */
-import { canEditScope, columnDate, GUEST_ACCESS, GUEST_ACCESS_HINT, GUEST_ACCESS_NOTE, inboxId, LIST_KIND, listAccess, plural, PROJECT_STATUS, projectDatesOps, type GuestAccess, type ListKind, type ProjectStatus, type ScopeRole } from '@taskplanner/core';
+import { canEditScope, canMoveList, columnDate, GUEST_ACCESS, GUEST_ACCESS_HINT, GUEST_ACCESS_NOTE, inboxId, LIST_KIND, listAccess, moveListOps, moveListQuestion, plural, PROJECT_STATUS, projectDatesOps, type GuestAccess, type ListKind, type ProjectStatus, type ScopeRole } from '@taskplanner/core';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Alert } from 'react-native';
@@ -11,7 +11,7 @@ import { Alert } from 'react-native';
 import { ColorPicker } from '@/components/color-picker';
 import { useTaskActions } from '@/components/actions';
 import { EditableItem } from '@/components/editable-item';
-import { pickDate } from '@/components/pickers';
+import { pickDate, pickOption } from '@/components/pickers';
 import { SharingSection } from '@/components/sharing';
 import { SyncIndicator } from '@/components/sync-indicator';
 import { TemplateFields, TemplatesSection, type TemplateChoice } from '@/components/templates';
@@ -20,7 +20,7 @@ import { useView } from '@/lib/app-data';
 import { useLocalQuery } from '@/lib/local-query';
 import { createTask } from '@/lib/tasks';
 import { createProjectFromTemplate, useProjectTemplates } from '@/lib/templates';
-import { archiveList, createList, listItems, moveItem, removeList, updateList, type ListItem } from '@/lib/workspaces';
+import { archiveList, createList, listItems, listMoveChoices, listMoveDetails, movableList, moveItem, removeList, updateList, type ListItem } from '@/lib/workspaces';
 
 const TASKS = ['zadanie', 'zadania', 'zadań'] as const;
 const KINDS = ['list', 'project'] as const satisfies readonly Exclude<ListKind, 'inbox'>[];
@@ -66,6 +66,29 @@ export default function Workspace() {
       const { ops, undo } = projectDatesOps({ id: l.id, startDate: l.start_date, endDate: l.end_date }, which === 'start' ? { startDate: date } : { endDate: date });
       if (ops.length) void run(ops, { text: `Daty projektu „${l.name}” zmienione`, undo });
     });
+
+  /** „Przenieś do przestrzeni…” (właściciel, nie Inbox): wybór celu, pytanie ze skutkami, zapis z „Cofnij”. */
+  const moveToWorkspace = async (l: ListItem) => {
+    const what = l.kind === 'project' ? 'projekt' : 'listę';
+    const choices = await listMoveChoices(l);
+    if (!choices.length) {
+      Alert.alert('Brak przestrzeni', `Nie masz innej przestrzeni, do której można przenieść ${what}.`);
+      return;
+    }
+    const target = await pickOption(`Przenieś „${l.name}” do przestrzeni`, choices.map((w) => ({ label: w.name, value: w })));
+    if (!target) return;
+    const { impact, targetSortKeys } = await listMoveDetails(l, target.id);
+    Alert.alert(`Przenieść ${what}?`, moveListQuestion(l, workspace?.name ?? '', target.name, impact), [
+      { text: 'Anuluj', style: 'cancel' },
+      {
+        text: 'Przenieś',
+        onPress: () => {
+          const { ops, undo } = moveListOps(movableList(l), target.id, targetSortKeys);
+          void run(ops, { text: `Przeniesiono ${what} „${l.name}” do „${target.name}”`, undo });
+        },
+      },
+    ]);
+  };
 
   const inbox = lists.find((l) => l.kind === 'inbox');
   const active = lists.filter((l) => l.kind !== 'inbox' && !l.archived_at);
@@ -134,6 +157,7 @@ export default function Workspace() {
             <P muted>Daty projektu — pasek na osi czasu; zadania się nie przesuwają.</P>
           </>
         ) : null}
+        {canMoveList(l, workspace?.role) ? <Button kind="secondary" title="Przenieś do przestrzeni…" onPress={() => void moveToWorkspace(l).catch(onError)} /> : null}
         {l.total === 0 ? (
           <Button
             kind="danger"

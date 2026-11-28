@@ -2,8 +2,8 @@
  * Przestrzenie i listy (M2) na lokalnej bazie: odczyt do ekranu „Przestrzenie i listy” i zapisy
  * przez `mutate` (wiersz + outbox). Kolejność = `sort_key` z `keyBetween` / `reorderPatches`.
  */
-import { inboxId, keyBetween, listKindPatch, reorderPatches, uuidv7, type GuestAccess, type ListKind, type LocalDate, type ProjectStatus, type ScopeRole } from '@taskplanner/core';
-import type { SqlRow, SyncEngine } from '@taskplanner/sync';
+import { inboxId, keyBetween, listKindPatch, listMoveTargets, reorderPatches, uuidv7, type GuestAccess, type ListKind, type ListMoveImpact, type LocalDate, type MovableList, type MoveWorkspace, type ProjectStatus, type ScopeRole } from '@taskplanner/core';
+import { readListMoveImpact, type SqlRow, type SyncEngine } from '@taskplanner/sync';
 
 import { localEngine, mutate } from './sync';
 
@@ -60,6 +60,22 @@ export async function listItems(engine: SyncEngine, workspaceId: string): Promis
     [workspaceId],
   );
   return rows.map((r) => ({ ...r, open: Number(r.open), total: Number(r.total) }) as unknown as ListItem);
+}
+
+export const movableList = (l: ListItem): MovableList => ({ id: l.id, name: l.name, kind: l.kind, workspaceId: l.scope_id, sortKey: l.sort_key, guestAccess: l.guest_access });
+
+/** Przestrzenie, do których listę da się przenieść (core `listMoveTargets`). */
+export async function listMoveChoices(list: ListItem): Promise<MoveWorkspace[]> {
+  const workspaces = await workspaceItems(await localEngine());
+  return listMoveTargets(movableList(list), workspaces.map((w) => ({ id: w.id, name: w.name, role: w.role, archivedAt: w.archived_at })));
+}
+
+/** Skutki przeniesienia (pytanie) i klucze list przestrzeni docelowej (miejsce na końcu). */
+export async function listMoveDetails(list: ListItem, targetId: string): Promise<{ impact: ListMoveImpact; targetSortKeys: string[] }> {
+  const engine = await localEngine();
+  const impact = await readListMoveImpact(engine.db.all.bind(engine.db), list.id);
+  const targetSortKeys = (await listItems(engine, targetId)).filter((l) => l.kind !== 'inbox').map((l) => l.sort_key);
+  return { impact, targetSortKeys };
 }
 
 /** Klucz na koniec posortowanej listy. */

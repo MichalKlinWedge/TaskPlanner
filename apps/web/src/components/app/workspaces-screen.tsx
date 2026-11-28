@@ -1,7 +1,7 @@
 "use client";
 
-import { canEditScope, COLORS, columnDate, GUEST_ACCESS, GUEST_ACCESS_HINT, inboxId, keyBetween, LIST_KIND, listAccess, listKindPatch, plural, projectDatesOps, reorderPatches, SCOPE_ROLE, TRASH_DAYS, uuidv7, type GuestAccess, type ListKind, type LocalDate, type ProjectStatus, type ScopeRole } from "@taskplanner/core";
-import type { TabStore } from "@taskplanner/sync";
+import { canEditScope, canMoveList, COLORS, columnDate, GUEST_ACCESS, GUEST_ACCESS_HINT, inboxId, keyBetween, LIST_KIND, listAccess, listKindPatch, listMoveTargets, moveListOps, moveListQuestion, plural, projectDatesOps, reorderPatches, SCOPE_ROLE, TRASH_DAYS, uuidv7, type GuestAccess, type ListKind, type LocalDate, type MovableList, type ProjectStatus, type ScopeRole } from "@taskplanner/core";
+import { readListMoveImpact, type TabStore } from "@taskplanner/sync";
 import { useRef, useState, type FormEvent } from "react";
 
 import { useLocalQuery } from "@/lib/local-store";
@@ -117,6 +117,8 @@ export function WorkspacesScreen({ store, email }: { store: TabStore; email: str
           email={email}
           workspace={workspace}
           lists={lists.filter((l) => l.scope_id === workspace.id)}
+          workspaces={workspaces}
+          allLists={lists}
           showArchived={showArchived}
           canUp={!workspace.archived_at && index > 0}
           canDown={!workspace.archived_at && index < activeWorkspaces.length - 1}
@@ -136,6 +138,8 @@ function WorkspaceCard({
   email,
   workspace,
   lists,
+  workspaces,
+  allLists,
   showArchived,
   canUp,
   canDown,
@@ -146,6 +150,9 @@ function WorkspaceCard({
   email: string | null;
   workspace: WorkspaceRow;
   lists: ListRow[];
+  /** Wszystkie przestrzenie i listy — cel „Przenieś do przestrzeni…”. */
+  workspaces: WorkspaceRow[];
+  allLists: ListRow[];
   showArchived: boolean;
   canUp: boolean;
   canDown: boolean;
@@ -265,6 +272,7 @@ function WorkspaceCard({
             canUp={!list.archived_at && index > 0}
             canDown={!list.archived_at && index < activeOthers.length - 1}
             onMove={(delta) => void moveList(list, delta)}
+            move={{ workspace, workspaces, lists: allLists }}
           />
         ))}
       </ul>
@@ -282,6 +290,7 @@ function ListItem({
   canUp,
   canDown,
   onMove,
+  move,
 }: {
   store: TabStore;
   list: ListRow;
@@ -291,6 +300,7 @@ function ListItem({
   canUp?: boolean;
   canDown?: boolean;
   onMove?: (delta: number) => void;
+  move?: MoveContext;
 }) {
   const update = (patch: Record<string, unknown>) => run(() => store.mutate("lists", list.id, patch));
   const actions = useTaskActions();
@@ -373,6 +383,7 @@ function ListItem({
             >
               {archived ? <UnarchiveIcon /> : <ArchiveIcon />}
             </IconButton>
+            {move && canMoveList(list, role) ? <MoveListButton store={store} list={list} move={move} /> : null}
             {Number(list.total) === 0 ? (
               <IconButton label="Usuń pustą listę" onClick={remove} className="text-[var(--danger)]">
                 <TrashIcon />
@@ -385,13 +396,64 @@ function ListItem({
   );
 }
 
+interface MoveContext {
+  workspace: WorkspaceRow;
+  workspaces: WorkspaceRow[];
+  lists: ListRow[];
+}
+
+const movable = (list: ListRow): MovableList => ({ id: list.id, name: list.name, kind: list.kind, workspaceId: list.scope_id, sortKey: list.sort_key, guestAccess: list.guest_access });
+
+/**
+ * „Przenieś do przestrzeni…” (tylko właściciel przestrzeni, nie Inbox): menu przestrzeni docelowych,
+ * pytanie ze skutkami (`readListMoveImpact` → `moveListQuestion`), zapis z „Cofnij”. Zadania idą za
+ * listą (serwer `cascade_list`, lokalnie silnik synchronizacji).
+ */
+function MoveListButton({ store, list, move }: { store: TabStore; list: ListRow; move: MoveContext }) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLSpanElement>(null);
+  useClickOutside(open, () => setOpen(false), root);
+  const actions = useTaskActions();
+  const targets = listMoveTargets(
+    movable(list),
+    [...move.workspaces].sort(byKey).map((w) => ({ id: w.id, name: w.name, role: w.role, archivedAt: w.archived_at })),
+  );
+  if (!targets.length) return null;
+  const what = list.kind === "project" ? "projekt" : "listę";
+  const pick = async (target: (typeof targets)[number]) => {
+    setOpen(false);
+    const impact = await readListMoveImpact(store.query.bind(store), list.id);
+    if (!window.confirm(moveListQuestion(list, move.workspace.name, target.name, impact))) return;
+    const keys = move.lists.filter((l) => l.scope_id === target.id && l.kind !== "inbox").map((l) => l.sort_key);
+    const { ops, undo } = moveListOps(movable(list), target.id, keys);
+    void actions.run(ops, { text: `Przeniesiono ${what} „${list.name}” do przestrzeni „${target.name}”`, undo });
+  };
+  return (
+    <span ref={root} className="relative inline-flex">
+      <IconButton label="Przenieś do przestrzeni…" aria-expanded={open} aria-haspopup="menu" onClick={() => setOpen((o) => !o)}>
+        ⇄
+      </IconButton>
+      {open ? (
+        <div role="menu" aria-label={`Przenieś ${what} „${list.name}” do przestrzeni`} className="absolute top-8 right-0 z-10 flex w-max max-w-64 flex-col rounded-md border border-[var(--line)] bg-[var(--surface)] py-1 text-sm shadow">
+          <span className="px-3 py-1 text-xs text-[var(--muted)]">Przenieś do przestrzeni</span>
+          {targets.map((target) => (
+            <button key={target.id} type="button" role="menuitem" onClick={() => void pick(target)} className="truncate px-3 py-1 text-left hover:bg-[var(--hover)]">
+              {target.name}
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </span>
+  );
+}
+
 /**
  * Wiersz listy: na wąskim ekranie zawija się jak dotąd, od 48rem szerokości listy (`@container` na `ul`)
  * jest siatką o stałych kolumnach — kolor, nazwa (skracana), rodzaj, status, daty, licznik, akcje —
  * wyrównaną między wierszami i bez przenoszenia przy długich nazwach.
  */
 const LIST_ROW =
-  "flex flex-wrap items-center gap-x-2 gap-y-1 py-1 text-sm @[48rem]:grid @[48rem]:grid-cols-[1rem_minmax(0,1fr)_5.25rem_6.75rem_14rem_5.5rem_7.5rem] @[48rem]:gap-y-0";
+  "flex flex-wrap items-center gap-x-2 gap-y-1 py-1 text-sm @[48rem]:grid @[48rem]:grid-cols-[1rem_minmax(0,1fr)_5.25rem_6.75rem_14rem_5.5rem_9.5rem] @[48rem]:gap-y-0";
 
 /** Zwarte pole w wierszu listy (select / data) — wypełnia kolumnę siatki. */
 const COMPACT_FIELD = "w-full px-1.5! py-0.5! text-xs!";
