@@ -27,6 +27,7 @@ import {
   toggleMuted,
   REMINDER_DISPLAY,
   REMINDER_SNOOZE_OPTIONS,
+  reminderSnoozeTitle,
   reminderSnoozeLabel,
   unreadCount,
   visibleNotifications,
@@ -117,7 +118,7 @@ function NotificationDays({
     setRemoved(null);
     const title = typeof n.data.title === "string" ? n.data.title : "zadanie";
     snoozeReminderNotification(store, n, userId, minutes, timeZone).then(
-      (time) => setNote(time ? `„${title}” — przypomnę o ${time}.` : `„${title}” jest już zamknięte albo usunięte.`),
+      (when) => setNote(when ? `„${title}” — przypomnę ${when}.` : `„${title}” jest już zamknięte albo usunięte.`),
       (e: unknown) => setNote(e instanceof Error ? e.message : String(e)),
     );
   };
@@ -404,6 +405,7 @@ function NotificationItem({
                 key={m}
                 type="button"
                 onClick={() => onSnooze(m)}
+                title={reminderSnoozeTitle(m)}
                 className="rounded border border-[var(--line)] px-1.5 py-0.5 hover:bg-[var(--surface)] hover:text-[var(--accent)]"
               >
                 {reminderSnoozeLabel(m)}

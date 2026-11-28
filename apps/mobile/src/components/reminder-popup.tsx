@@ -5,7 +5,7 @@
  * „Przypomnij za 15 min / 30 min / 1 h”, „Otwórz zadanie” i „Zamknij” (wstecz — wpis zostaje w dzwonku). Akcje jak
  * w dzwonku (`lib/reminder-bell.ts`); stan zamkniętych okien — kv-store tego telefonu.
  */
-import { notificationText, notificationTime, REMINDER_SNOOZE_OPTIONS, reminderPopups, reminderSnoozeLabel, type AppNotification } from '@taskplanner/core';
+import { notificationText, notificationTime, REMINDER_SNOOZE_OPTIONS, reminderPopups, reminderSnoozeLabel, reminderSnoozeTitle, type AppNotification } from '@taskplanner/core';
 import { useEffect, useState } from 'react';
 import { AppState, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -68,8 +68,8 @@ export function ReminderPopup() {
     });
   const snooze = (item: AppNotification, minutes: number) =>
     step(async () => {
-      const time = await snoozeBellReminder(item, data, minutes);
-      if (time) notify(`„${title}” — przypomnę o ${time}`);
+      const when = await snoozeBellReminder(item, data, minutes);
+      if (when) notify(`„${title}” — przypomnę ${when}`);
       else {
         notify(`„${title}” jest już zamknięte albo usunięte.`);
         closeBellPopups([item]);
@@ -110,7 +110,7 @@ export function ReminderPopup() {
               <Pressable
                 key={m}
                 accessibilityRole="button"
-                accessibilityLabel={`Przypomnij za ${reminderSnoozeLabel(m)}`}
+                accessibilityLabel={reminderSnoozeTitle(m)}
                 disabled={busy}
                 onPress={() => snooze(n, m)}
                 style={[styles.chip, { borderColor: p.border, opacity: busy ? 0.5 : 1 }]}

@@ -1,7 +1,7 @@
 /** Akcje powiadomienia w przeglądarce: „Ukończ” (powtórki, stare wystąpienia serii) i „Odłóż 10 min”. */
 import { describe, expect, it } from 'vitest';
 
-import { reminderDoneOps, snoozeReminderId, snoozeReminderOps } from '../reminder-actions.ts';
+import { reminderDoneOps, SNOOZE_TOMORROW, snoozeReminderId, snoozeReminderOps } from '../reminder-actions.ts';
 import type { ReminderRule } from '../reminders.ts';
 import { toViewTask, type LocalTaskRow } from '../tasks.ts';
 
@@ -29,7 +29,17 @@ describe('snoozeReminderOps', () => {
   });
 
   it('przez północ — następny dzień', () => {
-    expect(snoozeReminderOps(task(), [], { ...opts, now: '2026-11-20T22:55:00Z' })!.ops[0]!.patch).toMatchObject({ at_date: '2026-11-21', at_time: '00:05' });
+    const r = snoozeReminderOps(task(), [], { ...opts, now: '2026-11-20T22:55:00Z' })!;
+    expect(r.ops[0]!.patch).toMatchObject({ at_date: '2026-11-21', at_time: '00:05' });
+    expect(r.when).toBe('jutro o 00:05');
+  });
+
+  it('„Jutro” — jutro o tej samej godzinie zegara, także przez zmianę czasu', () => {
+    const r = snoozeReminderOps(task(), [rel], { ...opts, minutes: SNOOZE_TOMORROW })!;
+    expect(r.ops[0]!.patch).toMatchObject({ at_date: '2026-11-21', at_time: '09:31' });
+    expect(r.when).toBe('jutro o 09:31');
+    expect(snoozeReminderOps(task(), [], { ...opts, now: '2026-10-24T16:30:00Z', minutes: SNOOZE_TOMORROW })!.ops[0]!.patch).toMatchObject({ at_date: '2026-10-25', at_time: '18:30' });
+    expect(snoozeReminderOps(task(), [], { ...opts, minutes: 15 })!.when).toBe('o 09:46');
   });
 
   it('kolejne odłożenie zastępuje poprzednie; zwykłe i cudze jednorazowe zostają', () => {

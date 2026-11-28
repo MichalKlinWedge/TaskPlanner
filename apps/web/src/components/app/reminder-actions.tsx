@@ -54,7 +54,7 @@ export function useReminderAction() {
           notify(`„${task.title}” jest już zamknięte.`);
           return false;
         }
-        await run(snoozed.ops, { text: `„${task.title}” — przypomnienie o ${snoozed.time}`, undo: snoozed.undo });
+        await run(snoozed.ops, { text: `„${task.title}” — przypomnienie ${snoozed.when}`, undo: snoozed.undo });
         return true;
       }
       const done = reminderDoneOps(task, key, rules, { userId, now, timeZone, subtasks: task.recurrence ? descendants(data.tasks, taskId) : [] });

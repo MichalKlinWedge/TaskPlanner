@@ -13,6 +13,7 @@ import {
   notificationWorkspaces,
   REMINDER_SNOOZE_OPTIONS,
   reminderSnoozeLabel,
+  reminderSnoozeTitle,
   type AppNotification,
   type NotificationFilter,
 } from '@taskplanner/core';
@@ -56,7 +57,7 @@ export default function NotificationsScreen() {
   const fail = (e: unknown) => notify(e instanceof Error ? e.message : String(e));
   const snooze = (n: AppNotification, minutes: number) => {
     const title = typeof n.data.title === 'string' ? n.data.title : 'zadanie';
-    snoozeBellReminder(n, data, minutes).then((time) => notify(time ? `„${title}” — przypomnę o ${time}` : `„${title}” jest już zamknięte albo usunięte.`), fail);
+    snoozeBellReminder(n, data, minutes).then((when) => notify(when ? `„${title}” — przypomnę ${when}` : `„${title}” jest już zamknięte albo usunięte.`), fail);
   };
   // „Ukończ” jak z powiadomienia systemowego, z „Cofnij”; nieaktualne przypomnienie serii — tylko otwarcie zadania.
   const done = (n: AppNotification) => {
@@ -126,7 +127,7 @@ export default function NotificationsScreen() {
                             <Pressable
                               key={m}
                               accessibilityRole="button"
-                              accessibilityLabel={`Przypomnij za ${reminderSnoozeLabel(m)}`}
+                              accessibilityLabel={reminderSnoozeTitle(m)}
                               hitSlop={4}
                               onPress={() => snooze(n, m)}
                               style={[styles.action, { borderColor: p.border }]}

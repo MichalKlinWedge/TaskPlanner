@@ -4,7 +4,7 @@
  * nie potrafi zaplanować go przy zamkniętej karcie, więc odłożenie to jednorazowe przypomnienie
  * (`reminders`, `absolute`) — wyśle je `reminders-push`.
  */
-import { localDateAt, localDateTimeAt } from './dates.ts';
+import { addDays, localDateAt, localDateTimeAt } from './dates.ts';
 import { uuidv5 } from './ids.ts';
 import { isAssigneeReminder, SNOOZE_MINUTES, snoozeUntil, type ReminderRule } from './reminders.ts';
 import type { LocalDate, LocalTime } from './schemas/primitives.ts';
@@ -45,24 +45,33 @@ export function reminderDoneOps(
   return { ...result, ops: [...result.ops, ...drop], undo: [...result.undo, ...drop.map((op): TaskOp => ({ ...op, patch: { deleted_at: null } }))] };
 }
 
+/** „Przypomnij jutro”: jutro o tej samej godzinie zegara (także przy zmianie czasu), nie za równe 24 h. */
+export const SNOOZE_TOMORROW = 1440;
+
 /**
  * „Odłóż”: jednorazowe przypomnienie za `minutes` (pełna minuta w górę — `reminders-push` działa co minutę),
  * w strefie przypiętej do zadania albo profilu; poprzednie odłożenie znika. `null` — zadanie zamknięte.
+ * `minutes` = `SNOOZE_TOMORROW` — jutro o tej samej godzinie. `when` = „o 18:30” / „jutro o 18:30” do komunikatu.
  */
 export function snoozeReminderOps(
   task: Pick<ViewTask, 'id' | 'kind' | 'status'>,
   rules: readonly ReminderRule[],
   { userId, now, timeZone, minutes = SNOOZE_MINUTES['10m'] }: { userId: string; now: Date | string; timeZone?: string; minutes?: number },
-): { ops: TaskOp[]; undo: TaskOp[]; time: LocalTime } | null {
+): { ops: TaskOp[]; undo: TaskOp[]; time: LocalTime; date: LocalDate; when: string } | null {
   if (task.kind !== 'task' || !isOpen(task)) return null;
-  const at = Math.ceil(new Date(snoozeUntil(now, minutes)).getTime() / 60_000) * 60_000;
+  const tomorrow = minutes === SNOOZE_TOMORROW;
+  const at = Math.ceil(new Date(snoozeUntil(now, tomorrow ? 0 : minutes)).getTime() / 60_000) * 60_000;
   const local = localDateTimeAt(new Date(at), timeZone);
-  const date = local.slice(0, 10) as LocalDate;
+  const today = localDateAt(now, timeZone);
+  const date = tomorrow ? addDays(local.slice(0, 10) as LocalDate, 1) : (local.slice(0, 10) as LocalDate);
   const time = local.slice(11, 16) as LocalTime;
+  const when = date === today ? `o ${time}` : date === addDays(today, 1) ? `jutro o ${time}` : `${date.slice(8, 10)}.${date.slice(5, 7)} o ${time}`;
   const id = snoozeReminderId(userId, task.id, date, time);
   const drop = dropSnoozes(userId, rules, now, id);
   return {
     time,
+    date,
+    when,
     ops: [{ table: 'reminders', id, patch: { task_id: task.id, kind: 'absolute', offset_min: null, at_date: date, at_time: time, deleted_at: null } }, ...drop],
     undo: [{ table: 'reminders', id, patch: { deleted_at: new Date(now).toISOString() } }, ...drop.map((op): TaskOp => ({ ...op, patch: { deleted_at: null } }))],
   };

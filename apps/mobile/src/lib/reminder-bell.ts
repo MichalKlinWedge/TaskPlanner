@@ -209,7 +209,7 @@ async function taskRules(taskId: string): Promise<ReminderRule[]> {
   return rows.map(toReminderRule);
 }
 
-/** „Przypomnij za N min”: jednorazowe przypomnienie, wpis znika z dzwonka. Wynik: godzina albo `null` (zadanie zamknięte). */
+/** „Przypomnij za N min”: jednorazowe przypomnienie, wpis znika z dzwonka. Wynik: „o 18:30” / „jutro o 18:30” albo `null` (zadanie zamknięte). */
 export async function snoozeBellReminder(n: AppNotification, data: AppData, minutes: number): Promise<string | null> {
   const task = n.taskId ? data.tasks.find((t) => t.id === n.taskId) : undefined;
   if (!task) return null;
@@ -222,7 +222,7 @@ export async function snoozeBellReminder(n: AppNotification, data: AppData, minu
   if (!snoozed) return null;
   await mutateMany(snoozed.ops);
   await dismissBell([n]);
-  return snoozed.time;
+  return snoozed.when;
 }
 
 /**

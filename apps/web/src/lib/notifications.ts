@@ -106,9 +106,9 @@ export function undismissNotifications(store: TabStore, list: readonly AppNotifi
 /**
  * „Przypomnij za N min” przy przypomnieniu w dzwonku: jednorazowe przypomnienie (`reminders`, jak „Odłóż”
  * z powiadomienia push — wyśle je `reminders-push`, a po wybiciu wróci tu), poprzednie odłożenie znika, a ten
- * wpis — z dzwonka. Wynik: godzina nowego przypomnienia albo `null`, gdy zadanie już zamknięte / usunięte.
+ * wpis — z dzwonka. Wynik: „o 18:30” / „jutro o 18:30” albo `null`, gdy zadanie już zamknięte / usunięte.
  */
-export async function snoozeReminderNotification(store: TabStore, n: AppNotification, userId: string, minutes: number, timeZone: string | undefined): Promise<LocalTime | null> {
+export async function snoozeReminderNotification(store: TabStore, n: AppNotification, userId: string, minutes: number, timeZone: string | undefined): Promise<string | null> {
   if (!n.taskId) return null;
   const [tasks, rows] = await Promise.all([
     store.query<{ id: string; kind: string; status: string; time_zone: string | null }>("select id, kind, status, time_zone from tasks where id = ? and deleted_at is null", [n.taskId]),
@@ -127,7 +127,7 @@ export async function snoozeReminderNotification(store: TabStore, n: AppNotifica
   if (!snoozed) return null;
   await store.mutateMany(snoozed.ops);
   dismissNotifications(store, [n]);
-  return snoozed.time;
+  return snoozed.when;
 }
 
 // ── Przypomnienia w dzwonku ──────────────────────────────────────────────────────────────────

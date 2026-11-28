@@ -3,11 +3,11 @@
 /**
  * Okno przypomnienia na środku ekranu (Ustawienia → „Powiadomienia” → „Przypomnienia w aplikacji” = „W dzwonku
  * i okno na środku ekranu”): wybite przypomnienie z dzwonka (core `reminderPopups`) z „Ukończ”, „Przypomnij za
- * 15 min / 30 min / 1 h”, „Otwórz zadanie” i „Zamknij” (Esc — wpis zostaje w dzwonku nieprzeczytany). Zapis jak
+ * 15 min / 30 min / 1 h / jutro”, „Otwórz zadanie” i „Zamknij” (Esc — wpis zostaje w dzwonku nieprzeczytany). Zapis jak
  * z powiadomienia systemowego (`useReminderAction`, z „Cofnij”). Stan zamkniętych okien — `localStorage`
  * `tp-reminder-bell`, wspólny dla kart, więc decyzja w jednej karcie zamyka okno w pozostałych.
  */
-import { notificationText, notificationTime, REMINDER_SNOOZE_OPTIONS, reminderPopups, reminderSnoozeLabel } from "@taskplanner/core";
+import { notificationText, notificationTime, REMINDER_SNOOZE_OPTIONS, reminderPopups, reminderSnoozeLabel, reminderSnoozeTitle } from "@taskplanner/core";
 import { useEffect, useRef, useState } from "react";
 
 import { useDialogFocus } from "@/lib/use-dialog-focus";
@@ -126,7 +126,7 @@ export function ReminderPopup({ onOpenChange }: { onOpenChange: (open: boolean) 
         <div className="mt-3 flex flex-wrap items-center gap-2 text-sm" role="group" aria-label="Przypomnij ponownie">
           <span className="text-[var(--muted)]">Przypomnij za</span>
           {REMINDER_SNOOZE_OPTIONS.map((m) => (
-            <button key={m} type="button" disabled={busy} onClick={() => void snooze(m)} className={button}>
+            <button key={m} type="button" disabled={busy} onClick={() => void snooze(m)} className={button} title={reminderSnoozeTitle(m)}>
               {reminderSnoozeLabel(m)}
             </button>
           ))}

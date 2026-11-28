@@ -1,4 +1,5 @@
 [
+  {"version":"0.48.15.0","kind":"w","date":"2026-11-28","title":"Przypomnienia: opcja „Jutro” w „Przypomnij za” — jutro o tej samej godzinie"},
   {"version":"0.48.14.0","kind":"w","date":"2026-11-28","title":"Web: oś czasu — dodawanie zadań do projektu i podzadań przyciskiem „+” w wierszu"},
   {"version":"0.48.13.0","kind":"w","date":"2026-11-28","title":"Web: przeciągnięcie zadania w prawo na liście robi z niego podzadanie, w lewo — poziom wyżej"},
   {"version":"0.48.12.0","kind":"w","date":"2026-11-28","title":"Web i telefon: „Gotowe” w serii zamyka tylko wystąpienie; drobne poprawki z przeglądu"},

@@ -331,8 +331,8 @@ describe('przypomnienia w dzwonku', () => {
     expect(reminderPopups(list, { reminders: 'popup' }, state, now).map((n) => n.id)).toEqual(['r:a', 'r:b']);
     expect(reminderPopups(list, { reminders: 'app' }, state, now)).toEqual([]);
   });
-  it('„Przypomnij za…”: 15 min, 30 min, 1 h', () => {
-    expect(REMINDER_SNOOZE_OPTIONS.map(reminderSnoozeLabel)).toEqual(['15 min', '30 min', '1 h']);
+  it('„Przypomnij za…”: 15 min, 30 min, 1 h, jutro', () => {
+    expect(REMINDER_SNOOZE_OPTIONS.map(reminderSnoozeLabel)).toEqual(['15 min', '30 min', '1 h', 'Jutro']);
   });
   const fire = (key: string, fireAt: string) => ({ key, taskId: 't1', reminderId: key.split(':')[0]!, occurrenceDate: '2026-11-18' as const, fireAt, dueAt: '2026-11-18T11:30:00.000Z' });
   const tasks = new Map([['t1', { title: 'Raport', dueTime: '12:30', kind: 'task' as const, habit: null }]]);
