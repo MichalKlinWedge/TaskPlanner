@@ -271,7 +271,8 @@ test('karteczki: strzałka „blokuje” = zależność na serwerze, cykl odrzuc
     await expect(card(ids.first)).toBeVisible();
     await expect(card(ids.second)).toBeVisible();
     await server.waitForDependency(ids.first, ids.second, (r) => r.length === 1 && r[0]!.deleted_at !== null);
-    await page.getByRole('status').getByRole('button', { name: 'Cofnij' }).click();
+    // Dymek „Zależność: …” z narysowania strzałki może jeszcze wisieć (też z „Cofnij”) — ten od usunięcia.
+    await page.getByRole('status').filter({ hasText: 'Usunięto zależność' }).getByRole('button', { name: 'Cofnij' }).click();
     await expect(arrow(ids.first, ids.second, 'blocks')).toHaveCount(1);
     await server.waitForDependency(ids.first, ids.second, (r) => r.length === 1 && r[0]!.deleted_at === null);
   });
