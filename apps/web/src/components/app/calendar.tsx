@@ -10,7 +10,8 @@
  * (15 min / 30 min / 1 h) przełącza się nad siatką dnia i tygodnia; przeciąganie zawsze co 15 min.
  * „Pokaż” (`calendar-sources.tsx`) wybiera listy i kalendarze zewnętrzne w widoku. Prawy przycisk (albo
  * klawisz menu / Shift+F10) na bloku zadania otwiera jego menu, klik w wydarzenie zewnętrzne — szczegóły
- * (`calendar-menus.tsx`).
+ * (`calendar-menus.tsx`). „⛶ Pełny ekran” (jak w osi czasu i „Karteczkach”) przykrywa aplikację kalendarzem;
+ * Esc, przycisk albo otwarcie zadania z niego wychodzą.
  *
  * Czas zadań jest pływający, więc kalendarz pracuje w „UTC” jako zegarze ściennym (bez stref) —
  * „teraz” to zegar ścienny strefy z ustawień.
@@ -49,7 +50,7 @@ import {
   type ViewTask,
   type CalendarPanelSource,
 } from "@taskplanner/core";
-import { memo, useEffect, useMemo, useRef, useState, type MouseEvent, type RefObject } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type RefObject } from "react";
 
 import { listEditable, type AppData } from "@/lib/app-data";
 import { useCalendarEvents } from "@/lib/calendar-events";
@@ -257,10 +258,52 @@ export function CalendarScreen({ data, ctx, settings, onAdd }: { data: AppData; 
     }
   };
 
-  // Inna szerokość panelu → FullCalendar przelicza kolumny.
+  // Pełny ekran: kalendarz z panelem przykrywa aplikację (warstwa `fixed`), a przeglądarka — o ile pozwoli —
+  // przechodzi w tryb pełnoekranowy. Panel zadania jest poza warstwą, więc otwarcie zadania z niego wychodzi;
+  // szybkie dodawanie i menu bloków leżą nad warstwą.
+  const [full, setFull] = useState(false);
+  const enterFull = () => {
+    setFull(true);
+    void document.documentElement.requestFullscreen?.().catch(() => undefined);
+  };
+  const exitFull = useCallback(() => {
+    setFull(false);
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+  }, []);
+  // Esc w trybie pełnoekranowym przeglądarki zamyka go sam — wtedy wraca też zwykły układ.
+  useEffect(() => {
+    const onChange = () => {
+      if (!document.fullscreenElement) setFull(false);
+    };
+    document.addEventListener("fullscreenchange", onChange);
+    return () => {
+      document.removeEventListener("fullscreenchange", onChange);
+      if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+    };
+  }, []);
+  // Esc bez przeglądarkowego pełnego ekranu — poza polami i okienkami (menu bloku zatrzymuje swój Esc).
+  useEffect(() => {
+    if (!full) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      const t = e.target;
+      if (t instanceof HTMLElement && (t.isContentEditable || t.closest("input, textarea, select, [role=dialog], [role=menu]"))) return;
+      e.preventDefault();
+      exitFull();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [full, exitFull]);
+  const openFromCalendar = (id: string) => {
+    exitFull();
+    select(id);
+    openTask(id);
+  };
+
+  // Inna szerokość panelu albo pełny ekran → FullCalendar przelicza kolumny.
   useEffect(() => {
     calendar.current?.getApi().updateSize();
-  }, [panelOpen]);
+  }, [panelOpen, full]);
 
   // Inna wysokość wiersza → u góry siatki zostaje ta sama godzina (gdy mieściła się cała doba — początek pracy).
   const scrollAfter = useRef<DurationInput | null>(null);
@@ -380,9 +423,7 @@ export function CalendarScreen({ data, ctx, settings, onAdd }: { data: AppData; 
     const eventId = info.event.extendedProps.eventId as string | null;
     if (eventId) return setPopup({ kind: "event", eventId, anchor: rectAnchor(info.el), el: info.el });
     const id = info.event.extendedProps.taskId as string | null;
-    if (!id) return;
-    select(id);
-    openTask(id);
+    if (id) openFromCalendar(id);
   };
 
   // Puste miejsce: wiersz siatki pod kursorem; wiersz „cały dzień” i miesiąc — sam dzień.
@@ -405,7 +446,7 @@ export function CalendarScreen({ data, ctx, settings, onAdd }: { data: AppData; 
   };
 
   return (
-    <div className="flex min-h-0 flex-col gap-3 lg:flex-row">
+    <div className={`flex min-h-0 flex-col gap-3 lg:flex-row ${full ? "fixed inset-0 z-[25] bg-[var(--background)] p-3" : ""}`} data-testid="calendar-view" data-full={full || undefined}>
       {/* Zwinięty: wąski pasek — nadal przyjmuje blok upuszczony do zdjęcia godziny. */}
       {!panelOpen ? (
         <aside ref={panel} className="flex shrink-0 rounded-lg bg-black/5 text-sm lg:w-9 dark:bg-white/5" aria-label="Zadania bez godziny" data-testid="calendar-panel">
@@ -453,18 +494,14 @@ export function CalendarScreen({ data, ctx, settings, onAdd }: { data: AppData; 
               data-task={t.id}
               data-title={t.title}
               data-duration={t.durationMin ?? ""}
-              onClick={() => {
-                select(t.id);
-                openTask(t.id);
-              }}
+              onClick={() => openFromCalendar(t.id)}
               // Z klawiatury: Tab na pozycję, Enter otwiera zadanie (godzinę ustawisz w panelu).
               role="button"
               tabIndex={0}
               onKeyDown={(e) => {
                 if (e.key !== "Enter" && e.key !== " ") return;
                 e.preventDefault();
-                select(t.id);
-                openTask(t.id);
+                openFromCalendar(t.id);
               }}
               style={{ borderLeftColor: PRIORITY[t.priority]?.color }}
               className="cursor-grab rounded border border-l-4 border-[var(--line)] bg-[var(--surface)] px-2 py-1 focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:outline-none"
@@ -481,24 +518,36 @@ export function CalendarScreen({ data, ctx, settings, onAdd }: { data: AppData; 
         </ul>
       </aside>
       )}
-      <div ref={grid} className="tp-calendar min-w-0 flex-1" data-testid="calendar" onContextMenu={onContextMenu}>
+      <div ref={grid} className={`tp-calendar min-w-0 flex-1 ${full ? "flex min-h-0 flex-col" : ""}`} data-testid="calendar" onContextMenu={onContextMenu}>
         <FilterBar query={filter} onChange={setFilter} hide={HIDDEN_FILTERS}>
           <CalendarSources data={data} workspaceId={ctx.workspaceId ?? null} calendars={externalCalendars} hidden={hidden} onChange={setHidden} />
-          {view !== "dayGridMonth" ? (
-            <div className="ml-auto flex overflow-hidden rounded-md border border-[var(--line)] text-xs" role="group" aria-label="Wysokość wiersza" title="Ile czasu obejmuje jeden wiersz siatki">
-              {CALENDAR_SLOTS.map((s) => (
-                <button key={s} type="button" aria-pressed={slot === s} className={`px-2.5 py-1 ${slot === s ? "bg-[var(--accent)] text-white" : "hover:bg-black/5 dark:hover:bg-white/10"}`} onClick={() => changeSlot(s)}>
-                  {formatMinutes(s)}
-                </button>
-              ))}
-            </div>
-          ) : null}
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            {view !== "dayGridMonth" ? (
+              <div className="flex overflow-hidden rounded-md border border-[var(--line)] text-xs" role="group" aria-label="Wysokość wiersza" title="Ile czasu obejmuje jeden wiersz siatki">
+                {CALENDAR_SLOTS.map((s) => (
+                  <button key={s} type="button" aria-pressed={slot === s} className={`px-2.5 py-1 ${slot === s ? "bg-[var(--accent)] text-white" : "hover:bg-black/5 dark:hover:bg-white/10"}`} onClick={() => changeSlot(s)}>
+                    {formatMinutes(s)}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+            <button
+              type="button"
+              className="rounded-md border border-[var(--line)] px-2.5 py-1 text-xs hover:bg-black/5 dark:hover:bg-white/10"
+              onClick={full ? exitFull : enterFull}
+              title={full ? "Zamknij pełny ekran (Esc)" : "Kalendarz na cały ekran"}
+              data-testid="calendar-full"
+            >
+              {full ? "✕ Zamknij pełny ekran" : "⛶ Pełny ekran"}
+            </button>
+          </div>
         </FilterBar>
         {conflictCount ? (
           <p className="mb-2 text-xs text-[var(--danger)]" role="status">
             ⚠ Nakładające się bloki w widocznym zakresie: {conflictCount}
           </p>
         ) : null}
+        <div className={full ? "min-h-0 flex-1" : undefined}>
         <HeldCalendar
           calendarRef={calendar}
           held={held}
@@ -513,7 +562,8 @@ export function CalendarScreen({ data, ctx, settings, onAdd }: { data: AppData; 
               : { headerToolbar: { left: "prev,next today", center: "title", right: "timeGridDay,timeGridWeek,dayGridMonth" } }),
             locale: plLocale,
             firstDay: ctx.firstDayOfWeek ?? 1,
-            height: "calc(100dvh - 11rem)",
+            // Pełny ekran: cała wysokość pod paskiem filtrów (opakowanie `flex-1`).
+            height: full ? "100%" : "calc(100dvh - 11rem)",
             scrollTime: `${settings.workHours.start}:00`,
             businessHours: { daysOfWeek: settings.workHours.days.map((d) => d % 7), startTime: settings.workHours.start, endTime: settings.workHours.end },
             slotDuration: SLOT_DURATION[slot],
@@ -548,6 +598,7 @@ export function CalendarScreen({ data, ctx, settings, onAdd }: { data: AppData; 
             },
           }}
         />
+        </div>
       </div>
       {popup?.kind === "task" && byId.get(popup.taskId) ? (
         <CalendarTaskMenu
@@ -559,10 +610,7 @@ export function CalendarScreen({ data, ctx, settings, onAdd }: { data: AppData; 
           today={ctx.today}
           defaultDurationMin={duration}
           workStart={settings.workHours.start}
-          onOpen={() => {
-            select(popup.taskId);
-            openTask(popup.taskId);
-          }}
+          onOpen={() => openFromCalendar(popup.taskId)}
           onSave={(patch, text) => save(byId.get(popup.taskId)!, patch, text)}
           onClose={closePopup}
         />

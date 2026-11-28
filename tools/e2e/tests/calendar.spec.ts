@@ -6,7 +6,7 @@ import { expect, openApp, test, unique } from '../src/fixtures.ts';
 
 // Zadania z dzisiejszym terminem do kosza — nie wypychają pozycji z panelu i nie zapychają kalendarza kolejnym testom.
 test.afterEach(async ({ server }) => {
-  const prefixes = ['Blok', 'Trzymany', 'W trakcie', 'Klik', 'Ukrywany'];
+  const prefixes = ['Blok', 'Trzymany', 'W trakcie', 'Klik', 'Ukrywany', 'Pełny'];
   const { error } = await server.client.from('tasks').update({ deleted_at: new Date().toISOString() }).eq('scope_id', defaultWorkspaceId(server.userId, 'personal')).or(prefixes.map((t) => `title.like.${t} *`).join(','));
   expect(error).toBeNull();
 });
@@ -186,4 +186,57 @@ test('klik w puste miejsce dodaje zadanie z datą i godziną', async ({ page, se
   await field.fill(`${dated} o 14`);
   await field.press('Enter');
   await server.waitForTask(dated, (t) => t.due_date === day && t.due_time === '14:00');
+});
+
+test('„⛶ Pełny ekran” przykrywa aplikację kalendarzem; szybkie dodawanie działa w nim, Esc, przycisk i otwarcie zadania z niego wychodzą', async ({ page, server }) => {
+  await openApp(page);
+  const title = unique('Pełny');
+  await page.getByRole('textbox', { name: 'Dodaj zadanie na dziś' }).fill(`${title} dziś 10:00`);
+  await page.keyboard.press('Enter');
+  await server.waitForTask(title, (t) => t.due_time === '10:00');
+
+  await page.goto('/#/calendar');
+  const view = page.getByTestId('calendar-view');
+  const calendar = page.getByTestId('calendar');
+  const full = page.getByTestId('calendar-full');
+  const dialog = page.getByRole('dialog', { name: 'Szybkie dodawanie' });
+  await calendar.getByRole('button', { name: 'Dzień', exact: true }).click();
+  const block = calendar.locator('.fc-timegrid-event').filter({ hasText: title });
+  await expect(block).toBeVisible();
+
+  // Warstwa na całe okno (pasek boczny pod nią), siatka sięga do dołu okna.
+  await full.click();
+  await expect(view).toHaveAttribute('data-full', 'true');
+  await expect(full).toHaveText('✕ Zamknij pełny ekran');
+  const size = page.viewportSize()!;
+  expect(await view.boundingBox()).toMatchObject({ x: 0, y: 0, width: size.width, height: size.height });
+  await expect.poll(async () => (await calendar.locator('.fc').boundingBox())!.y + (await calendar.locator('.fc').boundingBox())!.height).toBeGreaterThan(size.height - 40);
+  expect(await page.evaluate((y) => !!document.elementFromPoint(5, y)?.closest('[data-testid="calendar-view"]'), size.height / 2)).toBe(true);
+
+  // Klik w puste miejsce: szybkie dodawanie nad warstwą; Esc zamyka okno, a pełny ekran zostaje.
+  const lane = calendar.locator('td.fc-timegrid-slot-lane[data-time="16:30:00"]');
+  await lane.scrollIntoViewIfNeeded();
+  const slot = (await lane.boundingBox())!;
+  await page.mouse.click(slot.x + slot.width * 0.9, slot.y + slot.height * 0.25);
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(view).toHaveAttribute('data-full', 'true');
+
+  await page.keyboard.press('Escape');
+  await expect(view).not.toHaveAttribute('data-full');
+  await expect(full).toHaveText('⛶ Pełny ekran');
+
+  // Przycisk zamyka tak samo.
+  await full.click();
+  await expect(view).toHaveAttribute('data-full', 'true');
+  await full.click();
+  await expect(view).not.toHaveAttribute('data-full');
+
+  // Panel zadania jest poza warstwą — klik w blok wychodzi z pełnego ekranu i otwiera zadanie.
+  await full.click();
+  await expect(view).toHaveAttribute('data-full', 'true');
+  await block.click();
+  await expect(view).not.toHaveAttribute('data-full');
+  await expect(page.locator('[data-task-panel]')).toBeVisible();
 });
