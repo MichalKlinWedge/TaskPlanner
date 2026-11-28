@@ -822,20 +822,22 @@ function subtreeHeight(tasks: readonly TreeTask[], id: string): number {
 
 /**
  * Upuszczenie zadania przed / za innym w widoku listy: zadanie staje się rodzeństwem celu (ten sam
- * rodzic) z kluczem kolejności między sąsiadami. `null` = upuszczenia nie da się wykonać — w samo
- * siebie lub własne podzadanie (cykl) albo za głęboko (> 4 poziomy). Brak zmiany → pusta lista.
+ * rodzic) z kluczem kolejności między sąsiadami; `inside` — ostatnim podzadaniem celu (w jego liście).
+ * `null` = upuszczenia nie da się wykonać — w samo siebie lub własne podzadanie (cykl) albo za głęboko
+ * (> 4 poziomy). Brak zmiany → pusta lista.
  */
 export function dropTaskOps(
   tasks: readonly (TreeTask & Pick<ViewTask, 'listId' | 'sortKey'>)[],
   draggedId: string,
   targetId: string,
-  place: 'before' | 'after',
+  place: 'before' | 'after' | 'inside',
 ): TaskOp[] | null {
   const dragged = tasks.find((t) => t.id === draggedId);
   const target = tasks.find((t) => t.id === targetId);
-  if (!dragged || !target || draggedId === targetId) return dragged && target ? [] : null;
+  if (!dragged || !target) return null;
+  if (draggedId === targetId) return place === 'inside' ? null : [];
   if (descendants(tasks, draggedId).some((d) => d.id === targetId)) return null;
-  const parentId = target.parentId;
+  const parentId = place === 'inside' ? target.id : target.parentId;
   const depth = parentId ? taskDepth(tasks, parentId) : 0;
   if (depth + subtreeHeight(tasks, draggedId) > MAX_TASK_DEPTH) return null;
 
@@ -843,7 +845,7 @@ export function dropTaskOps(
   const siblings = tasks
     .filter((t) => t.id !== draggedId && t.parentId === parentId && (parentId !== null || t.listId === target.listId))
     .sort(byKey);
-  const at = siblings.findIndex((t) => t.id === targetId) + (place === 'after' ? 1 : 0);
+  const at = place === 'inside' ? siblings.length : siblings.findIndex((t) => t.id === targetId) + (place === 'after' ? 1 : 0);
   const before = siblings[at - 1]?.sortKey;
   const after = siblings[at]?.sortKey;
 

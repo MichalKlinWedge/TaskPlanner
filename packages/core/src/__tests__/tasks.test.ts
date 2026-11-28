@@ -500,6 +500,20 @@ describe('dropTaskOps', () => {
     // b (1 poziom) obok c3 → dokładnie 4 poziomy — dozwolone.
     expect(dropTaskOps(tasks, 'b', 'c3', 'after')![0]!.patch).toMatchObject({ parent_id: 'c2' });
   });
+
+  it('do środka: ostatnie podzadanie celu, także bez podzadań', () => {
+    expect(dropTaskOps(tasks, 'c', 'b', 'inside')).toBeNull(); // c ma 4 poziomy, pod b byłoby 5
+    const into = dropTaskOps(tasks, 'b', 'a', 'inside')!;
+    expect(into[0]!.patch).toMatchObject({ parent_id: 'a' });
+    expect((into[0]!.patch.sort_key as string) > 'k2').toBe(true);
+    expect(dropTaskOps(tasks, 'a', 'b', 'inside')![0]!.patch).toMatchObject({ parent_id: 'b' });
+    expect(dropTaskOps(tasks, 'a2', 'a', 'inside')).toEqual([]); // już ostatnie
+    expect(dropTaskOps(tasks, 'a', 'a1', 'inside')).toBeNull(); // cykl
+    expect(dropTaskOps(tasks, 'b', 'b', 'inside')).toBeNull();
+    expect(dropTaskOps(tasks, 'b', 'c3', 'inside')).toBeNull(); // 5 poziomów
+    const other = [...tasks, { id: 'x', parentId: null, listId: 'M', sortKey: 'k1' }];
+    expect(dropTaskOps(other, 'x', 'b', 'inside')![0]!.patch).toMatchObject({ parent_id: 'b', list_id: 'L' });
+  });
 });
 
 describe('nudgeTaskOps', () => {

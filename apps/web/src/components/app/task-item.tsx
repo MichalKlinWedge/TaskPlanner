@@ -194,8 +194,8 @@ export interface TaskItemProps {
   virtualDate?: LocalDate;
   /** Nawyk odhaczony dziś. */
   habitDone?: boolean;
-  /** Przeciąganie (`dnd.tsx`): element, styl przesunięcia i atrybuty uchwytu. */
-  dnd?: { ref: (el: HTMLElement | null) => void; style: CSSProperties; handle: Record<string, unknown>; dragging: boolean };
+  /** Przeciąganie (`dnd.tsx`): element, styl przesunięcia i atrybuty uchwytu; `nest` = przeciągane zadanie trafi tu jako podzadanie. */
+  dnd?: { ref: (el: HTMLElement | null) => void; style: CSSProperties; handle: Record<string, unknown>; dragging: boolean; nest?: boolean };
   /** Dodatkowe kolumny widoku (`view_prefs.columns` listy, `settings.views` widoku zbiorczego) — po prawej, w kolejności `LIST_COLUMN`. */
   columns?: readonly ListColumn[];
   /** „+” przy tytule: dodanie podzadania (widok listy ustawia górne pole na to zadanie). */
@@ -405,18 +405,19 @@ export function TaskItem({ task, today, showDate = true, listName, depth = 0, pr
           : lateMin > 0
             ? "bg-[color-mix(in_srgb,var(--danger)_7%,var(--background))] dark:bg-[color-mix(in_srgb,var(--danger)_16%,var(--background))] shadow-[inset_3px_0_0_var(--danger)]"
             : "bg-[var(--background)]"
-      } ${dnd?.dragging ? "z-10 opacity-80 shadow-lg" : ""}`}
+      } ${dnd?.dragging ? "z-10 opacity-80 shadow-lg" : ""} ${dnd?.nest ? "outline-2 -outline-offset-2 outline-[var(--accent)] outline-dashed" : ""}`}
       style={{ ...dnd?.style, paddingLeft: depth * 20 }}
       data-task-id={task.id}
       data-virtual={virtualDate ? "" : undefined}
       data-selected={selected || undefined}
       data-late={lateMin > 0 || undefined}
+      data-nest-target={dnd?.nest || undefined}
     >
       {dnd ? (
         <button
           type="button"
           aria-label={`Przeciągnij „${task.title}”`}
-          title="Przeciągnij"
+          title="Przeciągnij — w prawo nad zadaniem: jako jego podzadanie, w lewo: poziom wyżej"
           {...dnd.handle}
           className="absolute top-2 -left-5 cursor-grab touch-none px-1 text-xs leading-none text-[var(--muted)] opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100 focus:opacity-100"
         >
