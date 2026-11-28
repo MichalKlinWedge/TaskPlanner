@@ -50,3 +50,40 @@ test('„+” w wierszu projektu dodaje zadanie, a w wierszu zadania — podzada
   await expect(add.getByTestId('subtask-context')).toHaveCount(0);
   await expect(timeline.locator('.wx-row').filter({ hasText: sub })).toBeVisible();
 });
+
+test('„⛶ Pełny ekran” przykrywa aplikację osią; Esc, przycisk i otwarcie zadania z niego wychodzą', async ({ page, server }) => {
+  await server.waitForTask(E2E_TIMELINE_TASK);
+  await openApp(page, '#/timeline');
+  const timeline = page.getByTestId('timeline');
+  const full = timeline.getByTestId('timeline-full');
+  await expect(timeline.locator('.wx-bar').filter({ hasText: E2E_TIMELINE_TASK })).toBeVisible();
+
+  // Warstwa na całe okno (pasek boczny pod nią), wykres wypełnia wysokość.
+  await full.click();
+  await expect(timeline).toHaveAttribute('data-full', 'true');
+  await expect(full).toHaveText('✕ Zamknij pełny ekran');
+  const size = page.viewportSize()!;
+  const box = (await timeline.boundingBox())!;
+  expect(box).toMatchObject({ x: 0, y: 0, width: size.width, height: size.height });
+  const chart = (await timeline.locator('.wx-gantt').first().boundingBox())!;
+  expect(chart.y + chart.height).toBeGreaterThan(size.height - 40);
+  // W miejscu paska bocznego (lewa krawędź) jest oś, nie nawigacja.
+  expect(await page.evaluate((y) => !!document.elementFromPoint(20, y)?.closest('[data-testid="timeline"]'), size.height / 2)).toBe(true);
+
+  await page.keyboard.press('Escape');
+  await expect(timeline).not.toHaveAttribute('data-full');
+  await expect(full).toHaveText('⛶ Pełny ekran');
+
+  // Przycisk zamyka tak samo.
+  await full.click();
+  await expect(timeline).toHaveAttribute('data-full', 'true');
+  await full.click();
+  await expect(timeline).not.toHaveAttribute('data-full');
+
+  // Panel zadania jest poza warstwą — kliknięcie wiersza wychodzi z pełnego ekranu i otwiera zadanie.
+  await full.click();
+  await expect(timeline).toHaveAttribute('data-full', 'true');
+  await timeline.locator('.wx-row').filter({ hasText: E2E_TIMELINE_TASK }).first().click();
+  await expect(timeline).not.toHaveAttribute('data-full');
+  await expect(page.locator('[data-task-panel]')).toBeVisible();
+});
