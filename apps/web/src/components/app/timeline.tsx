@@ -153,14 +153,17 @@ function TitleCell({ row: cellRow }: { row: object }) {
 }
 
 // Wiersz bez żadnej daty (`barless`) ma w SVAR zastępczy dzisiejszy dzień — w tabeli „—”.
-// `resize` = szerokość kolumny przeciągana na krawędzi nagłówka (ostatniej kolumnie SVAR jej nie daje — tam jest podział siatka / oś).
-const COLUMNS: IColumnConfig[] = [
+// `resize` = szerokość kolumny przeciągana na krawędzi nagłówka. Uchwyt ostatniej kolumny leży pod podziałem
+// siatka / oś SVAR, więc na końcu jest wąska pusta kolumna `pad` — dzięki niej każdą kolumnę z danymi da się poszerzyć.
+const PAD_COLUMN: IColumnConfig = { id: "pad", header: "", width: 12, sort: false, template: () => "" };
+const DATA_COLUMNS: IColumnConfig[] = [
   { id: "text", header: "Zadanie", flexgrow: 1, width: 200, sort: false, resize: true, cell: TitleCell },
   { id: "start", header: "Początek", width: 78, align: "center", sort: false, resize: true, template: (v: unknown, row: object) => ("barless" in row ? "—" : shortDay(v)) },
   { id: "duration", header: "Dni", width: 56, align: "center", sort: false, resize: true, template: (v: unknown, row: object) => ("barless" in row ? "—" : String(v ?? "")) },
 ];
+const COLUMNS: IColumnConfig[] = [...DATA_COLUMNS, PAD_COLUMN];
 /** Z „Ścieżką krytyczną”: zapas zadania w dniach (roboczych); projekt, ukończone i bez paska — „—”. */
-const CRITICAL_COLUMNS: IColumnConfig[] = [...COLUMNS, { id: "float", header: "Zapas", width: 60, align: "center", sort: false, resize: true, template: (v: unknown) => (typeof v === "number" ? String(v) : "—") }];
+const CRITICAL_COLUMNS: IColumnConfig[] = [...DATA_COLUMNS, { id: "float", header: "Zapas", width: 60, align: "center", sort: false, resize: true, template: (v: unknown) => (typeof v === "number" ? String(v) : "—") }, PAD_COLUMN];
 
 /**
  * Szerokości przeciągnięte w siatce (per przeglądarka): kolumny jak po `set-columns` SVAR (szerokość +
@@ -300,11 +303,16 @@ function ProjectFilter({ projects, hidden, onChange }: { projects: readonly Filt
   );
 }
 
-/** Pasek: tytuł, ukończone przekreślone, naruszenie na czerwono, ścieżka krytyczna (gdy włączona) na pomarańczowo. */
+/** Pasek: tytuł od lewej (pełny w dymku), ukończone przekreślone, naruszenie na czerwono, ścieżka krytyczna (gdy włączona) na pomarańczowo. */
 function Bar({ data }: { data: ITask }) {
   const tone = data.violated ? "tp-gantt-violated" : data.critical ? "tp-gantt-critical" : "";
   return (
-    <div className={`h-full w-full truncate px-1 text-[11px] leading-[inherit] ${tone} ${data.done ? "line-through opacity-70" : ""}`} data-violated={data.violated || undefined} data-critical={data.critical || undefined}>
+    <div
+      className={`h-full w-full truncate px-1 text-left text-[11px] leading-[inherit] ${tone} ${data.done ? "line-through opacity-70" : ""}`}
+      title={`${data.violated ? "⚠ " : ""}${data.text ?? ""}`}
+      data-violated={data.violated || undefined}
+      data-critical={data.critical || undefined}
+    >
       {data.violated ? "⚠ " : ""}
       {data.text}
     </div>
