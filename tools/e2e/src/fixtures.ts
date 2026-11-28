@@ -16,6 +16,7 @@ export interface ServerTask {
   status: string;
   priority: number;
   list_id: string;
+  parent_id: string | null;
   start_date: string | null;
   due_date: string | null;
   due_time: string | null;

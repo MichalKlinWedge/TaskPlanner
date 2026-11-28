@@ -141,6 +141,19 @@ body {
   background: var(--danger);
   color: #fff;
 }
+/* „+” w wierszu siatki osi: widoczny po najechaniu na wiersz, przy fokusie i na ekranie dotykowym. */
+.tp-timeline .tp-timeline-add {
+  opacity: 0;
+}
+.tp-timeline .wx-row:hover .tp-timeline-add,
+.tp-timeline .tp-timeline-add:focus-visible {
+  opacity: 1;
+}
+@media (pointer: coarse) {
+  .tp-timeline .tp-timeline-add {
+    opacity: 1;
+  }
+}
 /* Ścieżka krytyczna (przełącznik na osi): zadania bez zapasu i ich zależności. */
 .tp-timeline {
   --critical: #ea580c;

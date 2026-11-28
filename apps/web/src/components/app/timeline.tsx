@@ -11,6 +11,8 @@
  * oraz lista z „Popraw”. „Ścieżka krytyczna” (core `criticalPath`, zapas w dniach roboczych z ustawień) barwi
  * zadania bez zapasu i ich zależności na pomarańczowo, dodaje kolumnę „Zapas” i podsumowanie projektów. Filtr „Projekty” ukrywa wybrane projekty (pamiętany w przeglądarce; nowy projekt
  * jest widoczny), „Eksport XLSX” zapisuje widoczne wiersze osi (`timelineSheet` + `xlsxWorkbook`).
+ * Pole nad osią dodaje zadania do wybranego projektu (składnia szybkiego dodawania jak na listach), a „+” w
+ * wierszu siatki — podzadanie zadania albo zadanie do tego projektu (rozwija zwinięty wiersz).
  *
  * SVAR dostaje dane tylko z lokalnej bazy: własnych zmian SVAR (dodanie zależności, przeciąganie
  * w siatce, edytor) nie przepuszczamy. Widok zostaje zamontowany po pierwszym otwarciu (`active` =
@@ -22,6 +24,7 @@ import "@svar-ui/react-gantt/all.css";
 import {
   addDays,
   addDependencyOps,
+  canAddSubtask,
   contrastRatio,
   daysBetween,
   dependencyErrorText,
@@ -46,7 +49,7 @@ import {
   type ViewContext,
   type ViewTask,
 } from "@taskplanner/core";
-import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { listEditable, type AppData } from "@/lib/app-data";
 import { useDependencies } from "@/lib/dependencies";
@@ -57,6 +60,7 @@ import { useAppEnv } from "./app-env";
 import { ExportButton } from "./export";
 import { Check, Popover } from "./filter-bar";
 import { PeopleBadges } from "./people-badges";
+import { QuickAdd } from "./quick-add";
 import { useTaskActions } from "./task-item";
 
 type Scale = "day" | "week" | "month";
@@ -66,6 +70,7 @@ const HIDDEN_KEY = "tp-timeline-hidden";
 const UNDATED_KEY = "tp-timeline-undated";
 const CRITICAL_KEY = "tp-timeline-critical";
 const WIDTHS_KEY = "tp-timeline-widths";
+const ADD_PROJECT_KEY = "tp-timeline-add-project";
 const PROJECT = "p:";
 
 /** Wiersz osi (zadanie albo `PROJECT` + id listy) na liście, którą użytkownik może edytować. */
@@ -108,17 +113,41 @@ const SCALES: Record<Scale, { label: string; cellWidth: number; scales: IScaleCo
 
 const shortDay = (d: unknown) => (d instanceof Date ? `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${String(d.getFullYear()).slice(2)}` : "");
 const tasksById = new WeakMap<readonly ViewTask[], Map<string, ViewTask>>();
-/** Tytuł w siatce + znaczki osób (odpowiedzialny, uczestnicy) jak na liście; projekt — sam tytuł. */
+/** „+” w wierszu siatki (id wiersza osi): podzadanie zadania albo zadanie projektu. */
+const AddRowContext = createContext<((rowId: string) => void) | null>(null);
+/** Tytuł w siatce + znaczki osób (odpowiedzialny, uczestnicy) jak na liście; projekt — sam tytuł. „+” na edytowalnej liście. */
 function TitleCell({ row: cellRow }: { row: object }) {
   const row = cellRow as { id?: unknown; text?: unknown };
   const { data } = useAppEnv();
+  const onAdd = useContext(AddRowContext);
   let byId = tasksById.get(data.tasks);
   if (!byId) tasksById.set(data.tasks, (byId = new Map(data.tasks.map((t) => [t.id, t]))));
-  const task = byId.get(String(row.id));
+  const id = String(row.id);
+  const task = byId.get(id);
+  const title = String(row.text ?? "");
+  const project = id.startsWith(PROJECT);
+  const canAdd = !!onAdd && (project ? listEditable(data, id.slice(PROJECT.length)) : !!task && task.kind === "task" && listEditable(data, task.listId) && canAddSubtask(data.tasks, task.id));
   return (
     <span className="flex min-w-0 items-center gap-1.5">
-      <span className="truncate">{String(row.text ?? "")}</span>
+      <span className="truncate">{title}</span>
       {task ? <PeopleBadges task={task} /> : null}
+      {canAdd ? (
+        <button
+          type="button"
+          className="tp-timeline-add ml-auto shrink-0 rounded px-1 text-base leading-5 font-semibold text-[var(--accent)] hover:bg-[var(--hover)]"
+          aria-label={project ? `Dodaj zadanie do „${title}”` : `Dodaj podzadanie do „${title}”`}
+          title={project ? "Dodaj zadanie do projektu" : "Dodaj podzadanie"}
+          data-testid="timeline-add-row"
+          // Kliknięcie nie dochodzi do siatki SVAR (zaznaczenie wiersza = otwarcie panelu albo listy projektu).
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            onAdd(id);
+          }}
+        >
+          +
+        </button>
+      ) : null}
     </span>
   );
 }
@@ -351,6 +380,16 @@ export function TimelineScreen({ data, ctx, active }: { data: AppData; ctx: View
   const collapsedProjects = settings.timeline.collapsed;
   const closed = useMemo(() => new Set([...closedTasks, ...collapsedProjects.map((id) => `${PROJECT}${id}`)]), [closedTasks, collapsedProjects]);
   const [hidden, setHiddenState] = useState<ReadonlySet<string>>(readHidden);
+  // Dodawanie: projekt pola nad osią (pamiętany w przeglądarce) albo rodzic z „+” w wierszu.
+  const [addProject, setAddProjectState] = useState(() => {
+    try {
+      return localStorage.getItem(ADD_PROJECT_KEY) ?? "";
+    } catch {
+      return "";
+    }
+  });
+  const [addParent, setAddParent] = useState<{ id: string; title: string; listId: string } | null>(null);
+  const [addFocus, setAddFocus] = useState(0);
   const api = useRef<IApi | null>(null);
   const { today, workspaceId } = ctx;
 
@@ -373,6 +412,53 @@ export function TimelineScreen({ data, ctx, active }: { data: AppData; ctx: View
   useEffect(() => {
     latest.current = { data, deps, model, cascade, settings };
   });
+
+  const editableProjects = useMemo(() => projects.filter((p) => listEditable(data, p.id)), [projects, data]);
+  // Rodzic usunięty albo przeniesiony poza oś — z powrotem dodawanie do projektu.
+  const parent = addParent && data.tasks.some((t) => t.id === addParent.id) ? addParent : null;
+  const addListId = parent?.listId ?? (editableProjects.some((p) => p.id === addProject) ? addProject : editableProjects[0]?.id);
+  const chooseProject = (id: string) => {
+    setAddProjectState(id);
+    remember(ADD_PROJECT_KEY, id);
+  };
+  useEffect(() => {
+    if (addFocus) document.querySelector<HTMLInputElement>("[data-timeline-add] input")?.focus();
+  }, [addFocus]);
+
+  /** Zwinięcie projektu: zapis do profilu (bez id projektów, których już nie ma). */
+  const setProjectOpen = useCallback((listId: string, open: boolean) => {
+    const { settings: current, data: now } = latest.current;
+    const projects = new Set(now.lists.filter((l) => l.kind === "project").map((l) => l.id));
+    const next = current.timeline.collapsed.filter((x) => x !== listId && projects.has(x));
+    if (!open) next.push(listId);
+    if (next.join() === current.timeline.collapsed.join()) return;
+    void tabStore.mutate("profiles", userId, { settings: { ...current, timeline: { ...current.timeline, collapsed: next } } }).catch((e: unknown) => notify(String(e)));
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // „+” w wierszu: projekt → pole dodaje do niego; zadanie → podzadanie (zwinięty wiersz się rozwija, żeby było je widać).
+  const addRow = useCallback(
+    (rowId: string) => {
+      if (rowId.startsWith(PROJECT)) {
+        const listId = rowId.slice(PROJECT.length);
+        setAddParent(null);
+        setAddProjectState(listId);
+        remember(ADD_PROJECT_KEY, listId);
+        setProjectOpen(listId, true);
+      } else {
+        const task = latest.current.data.tasks.find((t) => t.id === rowId);
+        if (!task) return;
+        setAddParent({ id: task.id, title: task.title, listId: task.listId });
+        setClosedTasks((all) => {
+          if (!all.has(rowId)) return all;
+          const next = new Set(all);
+          next.delete(rowId);
+          return next;
+        });
+      }
+      setAddFocus((n) => n + 1);
+    },
+    [setProjectOpen],
+  );
 
   const setScale = (s: Scale) => {
     setScaleState(s);
@@ -513,17 +599,7 @@ export function TimelineScreen({ data, ctx, active }: { data: AppData; ctx: View
       });
       gantt.on("open-task", (ev: { id: string | number; mode: boolean }) => {
         const id = String(ev.id);
-        if (id.startsWith(PROJECT)) {
-          // Projekt: zapis do profilu (bez id projektów, których już nie ma).
-          const { settings: current, data: now } = latest.current;
-          const listId = id.slice(PROJECT.length);
-          const projects = new Set(now.lists.filter((l) => l.kind === "project").map((l) => l.id));
-          const next = current.timeline.collapsed.filter((x) => x !== listId && projects.has(x));
-          if (!ev.mode) next.push(listId);
-          if (next.join() === current.timeline.collapsed.join()) return;
-          void tabStore.mutate("profiles", userId, { settings: { ...current, timeline: { ...current.timeline, collapsed: next } } }).catch((e: unknown) => notify(String(e)));
-          return;
-        }
+        if (id.startsWith(PROJECT)) return setProjectOpen(id.slice(PROJECT.length), ev.mode);
         setClosedTasks((all) => {
           const next = new Set(all);
           if (ev.mode) next.delete(id);
@@ -701,12 +777,51 @@ export function TimelineScreen({ data, ctx, active }: { data: AppData; ctx: View
         </section>
       ) : null}
 
+      {addListId ? (
+        <div className="flex flex-wrap items-start gap-x-3 gap-y-1" data-timeline-add data-testid="timeline-add">
+          {parent ? (
+            <p className="flex items-center gap-2 py-1.5 text-xs text-[var(--muted)]" data-testid="subtask-context">
+              <span className="max-w-72 truncate">
+                ↳ Podzadanie do <strong className="font-medium text-[var(--foreground)]">„{parent.title}”</strong>
+              </span>
+              <button type="button" className="shrink-0 rounded px-1 hover:bg-[var(--hover)]" onClick={() => setAddParent(null)} aria-label="Wróć do dodawania zadań do projektu" title="Esc — wróć do dodawania do projektu">
+                ✕
+              </button>
+            </p>
+          ) : editableProjects.length > 1 ? (
+            <label className="flex items-center gap-1.5 py-1.5 text-xs">
+              Do projektu
+              <select value={addListId} onChange={(e) => chooseProject(e.target.value)} className="max-w-48 rounded-md border border-[var(--line)] bg-[var(--surface)] px-1.5 py-1 text-xs" data-testid="timeline-add-project">
+                {editableProjects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+          <div className="min-w-64 flex-1">
+            <QuickAdd
+              key={parent?.id ?? "project"}
+              listId={addListId}
+              parent={parent ? { id: parent.id, listId: parent.listId } : undefined}
+              placeholder={parent ? `Dodaj podzadanie do „${parent.title}”` : `Dodaj zadanie do „${editableProjects.find((p) => p.id === addListId)?.name ?? ""}”`}
+              onAdded={parent ? (more) => !more && setAddParent(null) : undefined}
+              onCancel={parent ? () => setAddParent(null) : undefined}
+            />
+          </div>
+          {withUndated ? null : <p className="w-full text-xs text-[var(--muted)]">Zadanie bez terminu pojawi się na osi po zaznaczeniu „Bez terminu”.</p>}
+        </div>
+      ) : null}
+
       {showCritical && projects.length ? <CriticalSummary model={model} projects={projects} titleOf={titleOf} openTask={openTask} /> : null}
 
       {projects.length ? (
         <div className="h-[calc(100vh-11rem)] min-h-80 overflow-hidden rounded-md border border-[var(--line)]">
           <style>{criticalCss + linkCss + projectCss + barlessCss}</style>
-          <Chart tasks={ganttTasks} links={ganttLinks} columns={columns} gridWidth={gridWidth} scale={scale} start={range.start} end={range.end} highlight={highlight} dark={dark} init={init} />
+          <AddRowContext.Provider value={addRow}>
+            <Chart tasks={ganttTasks} links={ganttLinks} columns={columns} gridWidth={gridWidth} scale={scale} start={range.start} end={range.end} highlight={highlight} dark={dark} init={init} />
+          </AddRowContext.Provider>
         </div>
       ) : allProjects.length ? (
         <p className="py-6 text-sm text-[var(--muted)]">
@@ -718,7 +833,7 @@ export function TimelineScreen({ data, ctx, active }: { data: AppData; ctx: View
       ) : (
         <p className="py-6 text-sm text-[var(--muted)]">Brak projektów — oś czasu pokazuje listy typu „projekt” z ich zadaniami. Projekt utworzysz w „Przestrzenie i listy”.</p>
       )}
-      <p className="text-xs text-[var(--muted)]">Przeciągnij pasek, żeby zmienić daty, krawędź — żeby zmienić początek albo koniec. Zależność: z prawego końca paska na lewy koniec następnego; kliknij strzałkę, żeby ją usunąć. Kliknięcie paska albo wiersza otwiera zadanie.</p>
+      <p className="text-xs text-[var(--muted)]">Przeciągnij pasek, żeby zmienić daty, krawędź — żeby zmienić początek albo koniec. Zależność: z prawego końca paska na lewy koniec następnego; kliknij strzałkę, żeby ją usunąć. Kliknięcie paska albo wiersza otwiera zadanie, „+” w wierszu dodaje podzadanie (w wierszu projektu — zadanie).</p>
     </section>
   );
 }
