@@ -401,8 +401,58 @@ export function TimelineScreen({ data, ctx, active }: { data: AppData; ctx: View
   });
   const [addParent, setAddParent] = useState<{ id: string; title: string; listId: string } | null>(null);
   const [addFocus, setAddFocus] = useState(0);
+  // Pełny ekran (jak w „Karteczkach”): oś przykrywa aplikację (warstwa `fixed`), a przeglądarka — o ile
+  // pozwoli — przechodzi w tryb pełnoekranowy. Panel zadania jest poza warstwą, więc otwarcie zadania
+  // (albo listy projektu) wychodzi z pełnego ekranu.
+  const [full, setFull] = useState(false);
   const api = useRef<IApi | null>(null);
   const { today, workspaceId } = ctx;
+
+  const enterFull = () => {
+    setFull(true);
+    void document.documentElement.requestFullscreen?.().catch(() => undefined);
+  };
+  const exitFull = useCallback(() => {
+    setFull(false);
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+  }, []);
+  // Esc w trybie pełnoekranowym przeglądarki zamyka go sam — wtedy wraca też zwykły układ.
+  useEffect(() => {
+    const onChange = () => {
+      if (!document.fullscreenElement) setFull(false);
+    };
+    document.addEventListener("fullscreenchange", onChange);
+    return () => {
+      document.removeEventListener("fullscreenchange", onChange);
+      if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+    };
+  }, []);
+  // Widok zostaje zamontowany po przejściu gdzie indziej — warstwa nie może zostać na wierzchu.
+  if (!active && full) setFull(false);
+  useEffect(() => {
+    if (!active && document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+  }, [active]);
+  // Esc (bez przeglądarkowego pełnego ekranu, np. odmowa API) — poza polami tekstowymi (szybkie dodawanie ma własne Esc).
+  useEffect(() => {
+    if (!full) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      const t = e.target;
+      if (t instanceof HTMLElement && (t.isContentEditable || t.closest("input, textarea, select, [role=dialog]"))) return;
+      e.preventDefault();
+      e.stopPropagation();
+      exitFull();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [full, exitFull]);
+  const openFromTimeline = useCallback(
+    (id: string) => {
+      exitFull();
+      openTask(id);
+    },
+    [exitFull, openTask],
+  );
 
   const allProjects = useMemo(
     () => data.lists.filter((l) => l.kind === "project" && (!workspaceId || l.workspaceId === workspaceId)).map((l) => ({ id: l.id, name: l.name, color: l.color, startDate: l.startDate, endDate: l.endDate })),
@@ -594,6 +644,7 @@ export function TimelineScreen({ data, ctx, active }: { data: AppData; ctx: View
         const id = ev.id === null ? null : String(ev.id);
         if (id && !id.startsWith(PROJECT)) {
           select(id);
+          exitFull();
           openTask(id);
         }
         return false;
@@ -604,6 +655,7 @@ export function TimelineScreen({ data, ctx, active }: { data: AppData; ctx: View
       gantt.on("select-task", (ev: { id: string | number; toggle?: boolean; range?: boolean }) => {
         const id = String(ev.id);
         if (typeof ev.toggle !== "boolean" || ev.toggle || ev.range) return;
+        exitFull();
         if (id.startsWith(PROJECT)) return navigate({ view: "list", id: id.slice(PROJECT.length) });
         select(id);
         openTask(id);
@@ -727,7 +779,7 @@ export function TimelineScreen({ data, ctx, active }: { data: AppData; ctx: View
     .join("");
 
   return (
-    <section className="tp-timeline flex flex-col gap-2" aria-label="Oś czasu" data-testid="timeline">
+    <section className={`tp-timeline flex flex-col gap-2 ${full ? "fixed inset-0 z-[25] bg-[var(--background)] p-3" : ""}`} aria-label="Oś czasu" data-testid="timeline" data-full={full || undefined}>
       <header className="tp-view-header flex flex-wrap items-center gap-2">
         <h1 className="mr-2 text-xl font-semibold">Oś czasu</h1>
         <div className="flex overflow-hidden rounded-md border border-[var(--line)] text-xs" role="group" aria-label="Skala">
@@ -766,6 +818,15 @@ export function TimelineScreen({ data, ctx, active }: { data: AppData; ctx: View
             title="Zapisz widoczne wiersze osi (po filtrze projektów) do pliku Excel — kolumna na każdy dzień / tydzień / miesiąc bieżącej skali"
             testId="timeline-export"
           />
+          <button
+            type="button"
+            className="rounded-md border border-[var(--line)] px-2.5 py-1 text-xs hover:bg-black/5 dark:hover:bg-white/10"
+            onClick={full ? exitFull : enterFull}
+            title={full ? "Zamknij pełny ekran (Esc)" : "Oś czasu na cały ekran"}
+            data-testid="timeline-full"
+          >
+            {full ? "✕ Zamknij pełny ekran" : "⛶ Pełny ekran"}
+          </button>
         </div>
       </header>
 
@@ -825,10 +886,10 @@ export function TimelineScreen({ data, ctx, active }: { data: AppData; ctx: View
         </div>
       ) : null}
 
-      {showCritical && projects.length ? <CriticalSummary model={model} projects={projects} titleOf={titleOf} openTask={openTask} /> : null}
+      {showCritical && projects.length ? <CriticalSummary model={model} projects={projects} titleOf={titleOf} openTask={openFromTimeline} /> : null}
 
       {projects.length ? (
-        <div className="h-[calc(100vh-11rem)] min-h-80 overflow-hidden rounded-md border border-[var(--line)]">
+        <div className={`overflow-hidden rounded-md border border-[var(--line)] ${full ? "min-h-0 flex-1" : "h-[calc(100vh-11rem)] min-h-80"}`}>
           <style>{criticalCss + linkCss + projectCss + barlessCss}</style>
           <AddRowContext.Provider value={addRow}>
             <Chart tasks={ganttTasks} links={ganttLinks} columns={columns} gridWidth={gridWidth} scale={scale} start={range.start} end={range.end} highlight={highlight} dark={dark} init={init} />
@@ -844,7 +905,7 @@ export function TimelineScreen({ data, ctx, active }: { data: AppData; ctx: View
       ) : (
         <p className="py-6 text-sm text-[var(--muted)]">Brak projektów — oś czasu pokazuje listy typu „projekt” z ich zadaniami. Projekt utworzysz w „Przestrzenie i listy”.</p>
       )}
-      <p className="text-xs text-[var(--muted)]">Przeciągnij pasek, żeby zmienić daty, krawędź — żeby zmienić początek albo koniec. Zależność: z prawego końca paska na lewy koniec następnego; kliknij strzałkę, żeby ją usunąć. Kliknięcie paska albo wiersza otwiera zadanie, „+” w wierszu dodaje podzadanie (w wierszu projektu — zadanie).</p>
+      <p className={`text-xs text-[var(--muted)] ${full ? "hidden" : ""}`}>Przeciągnij pasek, żeby zmienić daty, krawędź — żeby zmienić początek albo koniec. Zależność: z prawego końca paska na lewy koniec następnego; kliknij strzałkę, żeby ją usunąć. Kliknięcie paska albo wiersza otwiera zadanie, „+” w wierszu dodaje podzadanie (w wierszu projektu — zadanie).</p>
     </section>
   );
 }
