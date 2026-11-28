@@ -4,8 +4,8 @@
  * Widoki list (M9): Inbox, Dziś, Zaległe, Nadchodzące, Bez terminu, lista/projekt. Wybór i kolejność zadań liczy
  * `@taskplanner/core` (`selectInbox`, `selectToday`, `selectUpcoming`, `buildTree`, `groupTasks`…);
  * tu jest tylko układ. Widoki zbiorcze mają opcje widoku listy (`useSmartView`): „Lista | Tablica” i kolumny
- * z `settings.views` profilu; tablica z `smartBoard`. Lista w trybie „Lista” ma „⛶ Pełny ekran” (jak tablica,
- * karteczki, kalendarz i oś czasu): Esc, przycisk, inny tryb albo otwarcie zadania z niego wychodzą.
+ * z `settings.views` profilu; tablica z `smartBoard`. W trybie „Lista” każdy z nich ma „⛶ Pełny ekran” (`full-view.tsx`;
+ * tablica i karteczki — własny).
  */
 import {
   addDays,
@@ -75,7 +75,7 @@ import {
   type ListShareBadge,
 } from "@taskplanner/core";
 import type { TabStore } from "@taskplanner/sync";
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { listEditable, useLocalMinute, type AppData, type List } from "@/lib/app-data";
 import { updateListPrefs, updateSettings } from "@/lib/json-update";
@@ -89,6 +89,7 @@ import { Board } from "./board";
 import { CanvasView } from "./canvas";
 import { DayDnd, DayDrop, DraggableTaskItem, SortableTaskItem, SortableTaskList } from "./dnd";
 import { TaskExportButton } from "./export";
+import { FullViewLayer, useFullView } from "./full-view";
 import { FilterBar } from "./filter-bar";
 import { HabitTodayItem } from "./habits";
 import { ProjectStatusSelect } from "./project-status";
@@ -269,15 +270,18 @@ export function useViewColumns(id: ViewSettingsKey, ctx: ViewContext, { sortable
 function useSmartView(id: SmartView, ctx: ViewContext, targetInbox: List | undefined) {
   const { prefs, setPrefs, sort, boardSort, cols, picker, columnsHeader, sortControls } = useViewColumns(id, ctx, { sortable: true });
   const kanban = prefs.view === "kanban";
+  const fullView = useFullView({ enabled: !kanban });
   return {
     kanban,
     cols,
     sort,
+    fullView,
     switcher: <ViewSwitch views={["list", "kanban"]} value={kanban ? "kanban" : "list"} onChange={(view) => setPrefs({ view })} />,
     columnsBar: kanban ? null : (
       <div className="mb-2 flex flex-wrap gap-2">
         {sortControls}
         {picker}
+        {fullView.button}
       </div>
     ),
     columnsHeader,
@@ -307,7 +311,7 @@ export function InboxView({ data, ctx, targetInbox, toolbar }: ViewProps) {
   const all = !ctx.workspaceId;
   const addLabel = targetInbox && all ? `Dodaj do Inboxu („${workspaceName.get(targetInbox.workspaceId)}”)` : "Dodaj do Inboxu";
   return (
-    <>
+    <FullViewLayer view={view.fullView}>
       <Header title="Inbox" subtitle={plural(tasks.length, ["zadanie", "zadania", "zadań"])}>
         <TaskExportButton title="Inbox" data={data} ctx={ctx} count={tasks.length} rows={() => tasks.map((task) => ({ task }))} />
         {view.switcher}
@@ -331,7 +335,7 @@ export function InboxView({ data, ctx, targetInbox, toolbar }: ViewProps) {
           )}
         </>
       )}
-    </>
+    </FullViewLayer>
   );
 }
 
@@ -386,7 +390,7 @@ export function TodayView({ data, ctx, targetInbox, toolbar, aside }: ViewProps 
   const open = view.overdue.length + view.today.length;
   const empty = !open && !view.ongoing.length && !view.habits.length && !view.done.length;
   return (
-    <>
+    <FullViewLayer view={smart.fullView}>
       <Header title="Dziś" subtitle={`${capitalized(dayLabel(ctx.today))} · ${plural(open, ["zadanie", "zadania", "zadań"])}`}>
         <TaskExportButton
           title="Dziś"
@@ -445,7 +449,7 @@ export function TodayView({ data, ctx, targetInbox, toolbar, aside }: ViewProps 
         {aside}
       </div>
       )}
-    </>
+    </FullViewLayer>
   );
 }
 
@@ -467,7 +471,7 @@ export function OverdueView({ data, ctx, targetInbox, toolbar }: ViewProps) {
   const later = useLater(ctx, now);
   const count = view.today.length + view.earlier.length;
   return (
-    <>
+    <FullViewLayer view={smart.fullView}>
       <Header title={VIEW_SECTION.overdue} subtitle={plural(count, ["zadanie", "zadania", "zadań"])}>
         <TaskExportButton
           title={VIEW_SECTION.overdue}
@@ -498,7 +502,7 @@ export function OverdueView({ data, ctx, targetInbox, toolbar }: ViewProps) {
       {count ? null : <Empty>Nic nie zalega.</Empty>}
       </ColumnsScroll>
       )}
-    </>
+    </FullViewLayer>
   );
 }
 
@@ -515,7 +519,7 @@ export function UpcomingView({ data, ctx, targetInbox, toolbar }: ViewProps) {
   }, [data.tasks, ctx, by, dir]);
   const names = listNames(data);
   return (
-    <>
+    <FullViewLayer view={smart.fullView}>
       <Header title="Nadchodzące" subtitle="14 dni, dalej tygodniami">
         <TaskExportButton
           title="Nadchodzące"
@@ -568,7 +572,7 @@ export function UpcomingView({ data, ctx, targetInbox, toolbar }: ViewProps) {
       ) : null}
       </ColumnsScroll>
       )}
-    </>
+    </FullViewLayer>
   );
 }
 
@@ -590,7 +594,7 @@ export function UndatedView({ data, ctx, targetInbox, toolbar }: ViewProps) {
   };
   const count = sections.reduce((n, s) => n + s.tasks.length, 0);
   return (
-    <>
+    <FullViewLayer view={smart.fullView}>
       <Header title={VIEW_SECTION.noDate} subtitle={`${plural(count, ["zadanie", "zadania", "zadań"])} do zaplanowania`}>
         <TaskExportButton title={VIEW_SECTION.noDate} data={data} ctx={ctx} count={count} rows={() => sections.flatMap((s) => s.tasks.map((task) => ({ task, section: s.title })))} />
         {smart.switcher}
@@ -613,7 +617,7 @@ export function UndatedView({ data, ctx, targetInbox, toolbar }: ViewProps) {
           </ColumnsScroll>
         </>
       )}
-    </>
+    </FullViewLayer>
   );
 }
 
@@ -742,54 +746,8 @@ export function ListView({ data, ctx, list, store, toolbar }: { data: AppData; c
   const kanban = list.prefs.view === "kanban";
   const canvas = list.prefs.view === "canvas";
 
-  // Pełny ekran (tryb „Lista”; tablica i karteczki mają własny): widok przykrywa aplikację (warstwa `fixed`,
-  // przewijana), a przeglądarka — o ile pozwoli — przechodzi w tryb pełnoekranowy. Panel zadania jest poza
-  // warstwą, więc otwarcie zadania (z wiersza, klawiatury, palety) z niego wychodzi, tak samo zmiana trybu.
-  const { openTaskId } = useAppEnv();
-  const [full, setFull] = useState(false);
-  const [seenTask, setSeenTask] = useState(openTaskId);
-  if (openTaskId !== seenTask) {
-    setSeenTask(openTaskId);
-    if (openTaskId && full) setFull(false);
-  }
-  if (full && (kanban || canvas)) setFull(false);
-  const enterFull = () => {
-    setFull(true);
-    void document.documentElement.requestFullscreen?.().catch(() => undefined);
-  };
-  const exitFull = useCallback(() => setFull(false), []);
-  // Wyjście z warstwy kończy też przeglądarkowy pełny ekran; Esc w nim zamyka go sam — wtedy wraca zwykły układ.
-  const wasFull = useRef(false);
-  useEffect(() => {
-    if (wasFull.current && !full && document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
-    wasFull.current = full;
-  }, [full]);
-  useEffect(() => {
-    if (!full) return;
-    const onChange = () => {
-      if (!document.fullscreenElement) setFull(false);
-    };
-    // Esc bez przeglądarkowego pełnego ekranu — poza polami i okienkami.
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
-      const t = e.target;
-      if (t instanceof HTMLElement && (t.isContentEditable || t.closest("input, textarea, select, [role=dialog], [role=menu]"))) return;
-      e.preventDefault();
-      setFull(false);
-    };
-    document.addEventListener("fullscreenchange", onChange);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("fullscreenchange", onChange);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [full]);
-  useEffect(
-    () => () => {
-      if (wasFull.current && document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
-    },
-    [],
-  );
+  // Pełny ekran tylko w trybie „Lista” — tablica i karteczki mają własny.
+  const fullView = useFullView({ enabled: !kanban && !canvas, testId: "list-full", label: "Lista" });
   const tasks = useMemo(() => withCompleted(data.tasks.filter((t) => t.listId === list.id), completed, ctx), [data.tasks, list.id, completed, ctx]);
   const tree = sortBy === "manual" && groupBy === "none";
   const rows = useMemo(() => {
@@ -904,9 +862,7 @@ export function ListView({ data, ctx, list, store, toolbar }: { data: AppData; c
   );
 
   return (
-    // Bez pełnego ekranu `contents` — układ jak dotąd; w nim własny kontener (`@container`, `--tp-pad`), żeby nagłówek
-    // (`tp-view-header`) liczył prawy róg od warstwy, nie od kolumny treści.
-    <div className={full ? "@container fixed inset-0 z-[25] overflow-auto bg-[var(--background)] p-3 [--tp-pad:0px] sm:p-4" : "contents"} data-testid="list-view" data-full={full || undefined}>
+    <FullViewLayer view={fullView} testId="list-view">
       <Header
         title={list.name}
         subtitle={`${LIST_KIND[list.kind]} · ${plural(openCount, ["otwarte", "otwarte", "otwartych"])}`}
@@ -985,9 +941,7 @@ export function ListView({ data, ctx, list, store, toolbar }: { data: AppData; c
             tagValue={columnTags ? [...columnTags] : []}
             onTagToggle={(tagId, on) => setPrefs((p) => ({ columnTags: orNone(toggleId(p.columnTags, tagId, on)) }))}
           />
-          <Button className="ml-auto py-1 text-xs" onClick={full ? exitFull : enterFull} title={full ? "Zamknij pełny ekran (Esc)" : "Lista na cały ekran"} data-testid="list-full">
-            {full ? "✕ Zamknij pełny ekran" : "⛶ Pełny ekran"}
-          </Button>
+          {fullView.button}
         </div>
       )}
       {toolbar}
@@ -998,7 +952,7 @@ export function ListView({ data, ctx, list, store, toolbar }: { data: AppData; c
       ) : (
         listBody
       )}
-    </div>
+    </FullViewLayer>
   );
 }
 

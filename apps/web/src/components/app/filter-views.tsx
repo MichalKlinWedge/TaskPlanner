@@ -17,6 +17,7 @@ import { FilterBar } from "./filter-bar";
 import { TagColorPicker } from "./tag-chip";
 import { TaskItem, useTaskActions } from "./task-item";
 import { Button, Input } from "./ui";
+import { FullViewLayer, useFullView } from "./full-view";
 import { ColumnsScroll, useViewColumns } from "./views";
 
 /** Zadania pasujące do filtra; bez warunku statusu — tylko otwarte. */
@@ -89,9 +90,10 @@ export function TagView({ data, ctx, tag, navigate }: { data: AppData; ctx: View
   const count = filtered(data.tasks, query, ctx).length;
   const update = (patch: Record<string, unknown>) => run([{ table: "tags", id: tag.id, patch }]);
   const view = useViewColumns("tag", ctx, { sortable: true });
+  const fullView = useFullView({ label: "Tag" });
 
   return (
-    <>
+    <FullViewLayer view={fullView}>
       <header className="tp-view-header mb-2 flex flex-wrap items-center gap-2">
         <span className="h-3 w-3 rounded-full" style={{ background: tag.color ?? "var(--muted)" }} />
         {renaming ? (
@@ -143,12 +145,13 @@ export function TagView({ data, ctx, tag, navigate }: { data: AppData; ctx: View
       <div className="mb-2 flex flex-wrap gap-2">
         {view.sortControls}
         {view.picker}
+        {fullView.button}
       </div>
       <FilterBar query={query} onChange={(q) => setQuery(q.tags ? q : { ...q, tags: base.tags })}>
         <SaveFilter query={query} onSaved={(id) => navigate({ view: "filter", id })} />
       </FilterBar>
       <Results data={data} ctx={ctx} query={query} view={view} />
-    </>
+    </FullViewLayer>
   );
 }
 
@@ -187,6 +190,7 @@ export function SavedFilterView({ data, ctx, filter, navigate }: { data: AppData
   const count = filtered(data.tasks, query, ctx).length;
   const update = (patch: Record<string, unknown>) => run([{ table: "saved_filters", id: filter.id, patch }]);
   const view = useViewColumns("filter", ctx, { sortable: true });
+  const fullView = useFullView({ label: "Filtr" });
   const names = {
     tags: new Map(data.tags.map((t) => [t.id, t.name])),
     lists: new Map(data.lists.map((l) => [l.id, l.name])),
@@ -194,7 +198,7 @@ export function SavedFilterView({ data, ctx, filter, navigate }: { data: AppData
   };
 
   return (
-    <>
+    <FullViewLayer view={fullView}>
       <header className="tp-view-header mb-2 flex flex-wrap items-center gap-2">
         {renaming ? (
           <form
@@ -242,9 +246,10 @@ export function SavedFilterView({ data, ctx, filter, navigate }: { data: AppData
       <div className="mb-2 flex flex-wrap gap-2">
         {view.sortControls}
         {view.picker}
+        {fullView.button}
       </div>
       <FilterBar query={query} onChange={setQuery} />
       <Results data={data} ctx={ctx} query={query} view={view} />
-    </>
+    </FullViewLayer>
   );
 }

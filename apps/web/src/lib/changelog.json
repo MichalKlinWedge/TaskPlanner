@@ -1,4 +1,5 @@
 [
+  {"version":"0.49.4.0","kind":"w","date":"2026-11-28","title":"Web: pełny ekran także w Inboxie, Dziś, Zaległych, Nadchodzących, Bez terminu, tagu i zapisanym filtrze"},
   {"version":"0.49.3.0","kind":"w","date":"2026-11-28","title":"Web: lista — tryb pełnoekranowy jak w tablicy i kalendarzu"},
   {"version":"0.49.2.0","kind":"w","date":"2026-11-28","title":"Web: tablica — tryb pełnoekranowy jak w kalendarzu i osi czasu"},
   {"version":"0.49.1.0","kind":"w","date":"2026-11-28","title":"Web: kalendarz — tryb pełnoekranowy jak w osi czasu i „Karteczkach”"},
