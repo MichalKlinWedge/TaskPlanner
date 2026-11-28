@@ -4,7 +4,8 @@
  * Widoki list (M9): Inbox, Dziś, Zaległe, Nadchodzące, Bez terminu, lista/projekt. Wybór i kolejność zadań liczy
  * `@taskplanner/core` (`selectInbox`, `selectToday`, `selectUpcoming`, `buildTree`, `groupTasks`…);
  * tu jest tylko układ. Widoki zbiorcze mają opcje widoku listy (`useSmartView`): „Lista | Tablica” i kolumny
- * z `settings.views` profilu; tablica z `smartBoard`.
+ * z `settings.views` profilu; tablica z `smartBoard`. Lista w trybie „Lista” ma „⛶ Pełny ekran” (jak tablica,
+ * karteczki, kalendarz i oś czasu): Esc, przycisk, inny tryb albo otwarcie zadania z niego wychodzą.
  */
 import {
   addDays,
@@ -74,7 +75,7 @@ import {
   type ListShareBadge,
 } from "@taskplanner/core";
 import type { TabStore } from "@taskplanner/sync";
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { listEditable, useLocalMinute, type AppData, type List } from "@/lib/app-data";
 import { updateListPrefs, updateSettings } from "@/lib/json-update";
@@ -740,6 +741,55 @@ export function ListView({ data, ctx, list, store, toolbar }: { data: AppData; c
 
   const kanban = list.prefs.view === "kanban";
   const canvas = list.prefs.view === "canvas";
+
+  // Pełny ekran (tryb „Lista”; tablica i karteczki mają własny): widok przykrywa aplikację (warstwa `fixed`,
+  // przewijana), a przeglądarka — o ile pozwoli — przechodzi w tryb pełnoekranowy. Panel zadania jest poza
+  // warstwą, więc otwarcie zadania (z wiersza, klawiatury, palety) z niego wychodzi, tak samo zmiana trybu.
+  const { openTaskId } = useAppEnv();
+  const [full, setFull] = useState(false);
+  const [seenTask, setSeenTask] = useState(openTaskId);
+  if (openTaskId !== seenTask) {
+    setSeenTask(openTaskId);
+    if (openTaskId && full) setFull(false);
+  }
+  if (full && (kanban || canvas)) setFull(false);
+  const enterFull = () => {
+    setFull(true);
+    void document.documentElement.requestFullscreen?.().catch(() => undefined);
+  };
+  const exitFull = useCallback(() => setFull(false), []);
+  // Wyjście z warstwy kończy też przeglądarkowy pełny ekran; Esc w nim zamyka go sam — wtedy wraca zwykły układ.
+  const wasFull = useRef(false);
+  useEffect(() => {
+    if (wasFull.current && !full && document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+    wasFull.current = full;
+  }, [full]);
+  useEffect(() => {
+    if (!full) return;
+    const onChange = () => {
+      if (!document.fullscreenElement) setFull(false);
+    };
+    // Esc bez przeglądarkowego pełnego ekranu — poza polami i okienkami.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      const t = e.target;
+      if (t instanceof HTMLElement && (t.isContentEditable || t.closest("input, textarea, select, [role=dialog], [role=menu]"))) return;
+      e.preventDefault();
+      setFull(false);
+    };
+    document.addEventListener("fullscreenchange", onChange);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("fullscreenchange", onChange);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [full]);
+  useEffect(
+    () => () => {
+      if (wasFull.current && document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+    },
+    [],
+  );
   const tasks = useMemo(() => withCompleted(data.tasks.filter((t) => t.listId === list.id), completed, ctx), [data.tasks, list.id, completed, ctx]);
   const tree = sortBy === "manual" && groupBy === "none";
   const rows = useMemo(() => {
@@ -854,7 +904,9 @@ export function ListView({ data, ctx, list, store, toolbar }: { data: AppData; c
   );
 
   return (
-    <>
+    // Bez pełnego ekranu `contents` — układ jak dotąd; w nim własny kontener (`@container`, `--tp-pad`), żeby nagłówek
+    // (`tp-view-header`) liczył prawy róg od warstwy, nie od kolumny treści.
+    <div className={full ? "@container fixed inset-0 z-[25] overflow-auto bg-[var(--background)] p-3 [--tp-pad:0px] sm:p-4" : "contents"} data-testid="list-view" data-full={full || undefined}>
       <Header
         title={list.name}
         subtitle={`${LIST_KIND[list.kind]} · ${plural(openCount, ["otwarte", "otwarte", "otwartych"])}`}
@@ -933,6 +985,9 @@ export function ListView({ data, ctx, list, store, toolbar }: { data: AppData; c
             tagValue={columnTags ? [...columnTags] : []}
             onTagToggle={(tagId, on) => setPrefs((p) => ({ columnTags: orNone(toggleId(p.columnTags, tagId, on)) }))}
           />
+          <Button className="ml-auto py-1 text-xs" onClick={full ? exitFull : enterFull} title={full ? "Zamknij pełny ekran (Esc)" : "Lista na cały ekran"} data-testid="list-full">
+            {full ? "✕ Zamknij pełny ekran" : "⛶ Pełny ekran"}
+          </Button>
         </div>
       )}
       {toolbar}
@@ -943,7 +998,7 @@ export function ListView({ data, ctx, list, store, toolbar }: { data: AppData; c
       ) : (
         listBody
       )}
-    </>
+    </div>
   );
 }
 
