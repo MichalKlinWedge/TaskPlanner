@@ -145,9 +145,9 @@ function TitleCell({ row: cellRow }: { row: object }) {
   const project = id.startsWith(PROJECT);
   const canAdd = !!onAdd && (project ? listEditable(data, id.slice(PROJECT.length)) : !!task && task.kind === "task" && listEditable(data, task.listId) && canAddSubtask(data.tasks, task.id));
   return (
-    // „+” i oko leżą nakładką przy prawej krawędzi (widoczne po najechaniu na wiersz, przy fokusie i otwartym podglądzie),
-    // więc w wąskiej kolumnie tytuł nie traci miejsca.
-    <span className="relative flex w-full min-w-0 items-center gap-1.5">
+    // Oko stoi zawsze przy prawej krawędzi (przygaszone jak na liście; tytuł kończy się przed nim), „+” dochodzi obok
+    // niego nakładką po najechaniu na wiersz albo przy fokusie — w wąskiej kolumnie tytuł nie traci więcej miejsca.
+    <span className={`relative flex w-full min-w-0 items-center gap-1.5 ${task ? "pr-6" : ""}`}>
       {task ? (
         // Kliknięcie nie dochodzi do siatki SVAR (zaznaczenie wiersza otwiera panel).
         <span className="flex shrink-0" title={`Status: ${TASK_STATUS[task.status]}`} onMouseDown={(e) => e.stopPropagation()}>
@@ -160,7 +160,7 @@ function TitleCell({ row: cellRow }: { row: object }) {
         {canAdd ? (
           <button
             type="button"
-            className="shrink-0 rounded px-1 text-base leading-5 font-semibold text-[var(--accent)] hover:bg-[var(--hover)]"
+            className="tp-timeline-add shrink-0 rounded px-1 text-base leading-5 font-semibold text-[var(--accent)] hover:bg-[var(--hover)]"
             aria-label={project ? `Dodaj zadanie do „${title}”` : `Dodaj podzadanie do „${title}”`}
             title={project ? "Dodaj zadanie do projektu" : "Dodaj podzadanie"}
             data-testid="timeline-add-row"
@@ -177,7 +177,7 @@ function TitleCell({ row: cellRow }: { row: object }) {
         {task ? (
           <button
             type="button"
-            className="flex h-5 shrink-0 items-center rounded px-1 text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--accent)] aria-pressed:text-[var(--accent)]"
+            className="tp-timeline-eye flex h-5 shrink-0 items-center rounded px-1 text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--accent)] aria-pressed:text-[var(--accent)]"
             aria-label={`Podgląd zadania „${title}”`}
             title="Podgląd zadania"
             aria-pressed={openTaskId === task.id && openTaskMode === "preview"}

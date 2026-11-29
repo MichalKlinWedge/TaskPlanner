@@ -159,27 +159,42 @@ body {
   background: var(--danger);
   color: #fff;
 }
-/* „+” i oko w wierszu siatki osi: nakładka przy prawej krawędzi tytułu (z tłem wiersza i miękką krawędzią), widoczna
-   po najechaniu na wiersz, przy fokusie, przy otwartym podglądzie i na ekranie dotykowym — inaczej tytuł ma całą szerokość. */
+/* „+” i oko w wierszu siatki osi: grupa przy prawej krawędzi tytułu. Oko zawsze (przygaszone jak na liście, pełne po
+   najechaniu na wiersz i przy otwartym podglądzie); „+” po najechaniu, przy fokusie i na ekranie dotykowym — wtedy
+   grupa dostaje tło wiersza z miękką krawędzią, bo zachodzi na koniec tytułu. */
 .tp-timeline .tp-timeline-actions {
   --tp-actions-bg: var(--wx-background, var(--surface));
-  background: linear-gradient(to right, transparent, var(--tp-actions-bg) 0.75rem);
-  opacity: 0;
-  pointer-events: none;
+}
+/* Opakowanie tytułu SVAR ma szerokość treści — bez tego krótki tytuł ciągnie oko za sobą zamiast do prawej krawędzi. */
+.tp-timeline .wx-content > .wx-text {
+  flex: 1 1 0;
+  min-width: 0;
 }
 .tp-timeline .wx-row.wx-selected .tp-timeline-actions {
   --tp-actions-bg: var(--wx-gantt-select-color, var(--surface));
 }
-.tp-timeline .wx-row:hover .tp-timeline-actions,
-.tp-timeline .tp-timeline-actions:focus-within,
-.tp-timeline .tp-timeline-actions:has([aria-pressed="true"]) {
+.tp-timeline .tp-timeline-add {
+  display: none;
+}
+.tp-timeline .tp-timeline-eye {
+  opacity: 0.5;
+}
+.tp-timeline .wx-row:hover .tp-timeline-eye,
+.tp-timeline .tp-timeline-eye:focus-visible,
+.tp-timeline .tp-timeline-eye[aria-pressed="true"] {
   opacity: 1;
-  pointer-events: auto;
+}
+.tp-timeline .wx-row:hover .tp-timeline-actions,
+.tp-timeline .tp-timeline-actions:focus-within {
+  background: linear-gradient(to right, transparent, var(--tp-actions-bg) 0.75rem);
+}
+.tp-timeline .wx-row:hover .tp-timeline-add,
+.tp-timeline .tp-timeline-actions:focus-within .tp-timeline-add {
+  display: block;
 }
 @media (pointer: coarse) {
-  .tp-timeline .tp-timeline-actions {
-    opacity: 1;
-    pointer-events: auto;
+  .tp-timeline .tp-timeline-add {
+    display: block;
   }
 }
 /* Ścieżka krytyczna (przełącznik na osi): zadania bez zapasu i ich zależności. */

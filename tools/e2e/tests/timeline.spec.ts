@@ -138,6 +138,12 @@ test('ukończone przekreślone i ukrywane przełącznikiem „Ukończone”; śc
   await done.check();
   await expect(row).toBeVisible();
 
+  // Oko w każdym wierszu zadania przy prawej krawędzi kolumny — wszystkie w jednej linii, bez najechania.
+  await page.mouse.move(5, 5);
+  const eyes = await timeline.getByTestId('timeline-preview').evaluateAll((all) => all.map((el) => Math.round(el.getBoundingClientRect().right)));
+  expect(eyes.length).toBeGreaterThan(2);
+  expect(new Set(eyes).size).toBe(1);
+
   // Ścieżka krytyczna: wiersz w siatce i pas na wykresie na czerwonawym tle.
   await timeline.getByText('Ścieżka krytyczna', { exact: true }).click();
   const critical = timeline.locator('.wx-bar:has([data-critical])').first();
