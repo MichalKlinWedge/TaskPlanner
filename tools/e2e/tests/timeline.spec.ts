@@ -92,7 +92,7 @@ test('„⛶ Pełny ekran” przykrywa aplikację osią; Esc i przycisk z niego 
   expect(await page.evaluate((y) => !!document.elementFromPoint(window.innerWidth - 20, y)?.closest('[data-task-panel]'), size.height / 2)).toBe(true);
 
   // Kółko ukończenia jak na liście (status w dymku), oko przełącza panel w podgląd.
-  await expect(row.locator('[data-status="todo"]').getByRole('checkbox', { name: `Ukończ „${E2E_TIMELINE_TASK}”` })).toHaveAttribute('aria-checked', 'false');
+  await expect(row.getByRole('checkbox', { name: `Ukończ „${E2E_TIMELINE_TASK}”` })).toHaveAttribute('data-status', 'todo');
   await row.getByTestId('timeline-preview').click();
   await expect(page.getByTestId('task-mode-switch')).toContainText('Edytuj');
   await expect(row.getByTestId('timeline-preview')).toHaveAttribute('aria-pressed', 'true');
@@ -103,4 +103,48 @@ test('„⛶ Pełny ekran” przykrywa aplikację osią; Esc i przycisk z niego 
   await expect(timeline).toHaveAttribute('data-full', 'true');
   await page.keyboard.press('Escape');
   await expect(timeline).not.toHaveAttribute('data-full');
+});
+
+test('ukończone przekreślone i ukrywane przełącznikiem „Ukończone”; ścieżka krytyczna na czerwonawym tle wierszy', async ({ page, server }) => {
+  await server.waitForTask(E2E_TIMELINE_TASK);
+  await openApp(page, '#/timeline');
+  const timeline = page.getByTestId('timeline');
+  const title = unique('Ukończone z osi');
+
+  // Nowe zadanie odhaczone kółkiem w wierszu: tytuł i daty przekreślone.
+  const projectRow = timeline.locator('.wx-row').filter({ hasText: E2E_PROJECT }).first();
+  await projectRow.hover();
+  await projectRow.getByTestId('timeline-add-row').click();
+  await page.keyboard.type(`${title} jutro`);
+  await page.keyboard.press('Enter');
+  const created = await server.waitForTask(title);
+  const row = timeline.locator('.wx-row').filter({ hasText: title }).first();
+  const circle = row.getByRole('checkbox', { name: `Ukończ „${title}”` });
+  await expect(circle).toHaveAttribute('data-status', 'todo');
+  // Status w kółku: „W trakcie” = wypełnione do połowy.
+  const { error } = await server.client.from('tasks').update({ status: 'in_progress' }).eq('id', created.id);
+  expect(error).toBeNull();
+  await expect(circle).toHaveAttribute('data-status', 'in_progress');
+  expect(await circle.evaluate((el) => getComputedStyle(el).backgroundImage)).toContain('linear-gradient');
+  await circle.click();
+  await server.waitForTask(title, (t) => t.status === 'done');
+  await expect(row.getByText(title)).toHaveCSS('text-decoration-line', 'line-through');
+  await expect(row.locator('.line-through')).toHaveCount(3);
+
+  // „Ukończone” wyłączone: wiersz znika, po włączeniu wraca.
+  const done = timeline.getByTestId('timeline-done').getByRole('checkbox');
+  await done.uncheck();
+  await expect(timeline.locator('.wx-row').filter({ hasText: title })).toHaveCount(0);
+  await done.check();
+  await expect(row).toBeVisible();
+
+  // Ścieżka krytyczna: wiersz w siatce i pas na wykresie na czerwonawym tle.
+  await timeline.getByText('Ścieżka krytyczna', { exact: true }).click();
+  const critical = timeline.locator('.wx-bar:has([data-critical])').first();
+  await expect(critical).toBeVisible();
+  const id = (await critical.getAttribute('data-id'))!;
+  const gridRow = timeline.locator(`.wx-row[data-id="${id}"]`);
+  await page.mouse.click(5, 5); // bez zaznaczenia wiersza (zaznaczony ma własne tło)
+  await expect(gridRow).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  expect(await timeline.locator('.wx-area').first().evaluate((el) => getComputedStyle(el, '::before').backgroundImage)).toContain('linear-gradient');
 });

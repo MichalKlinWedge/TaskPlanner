@@ -81,6 +81,11 @@ export interface TimelineOptions {
   withUndated?: boolean;
   /** Dni robocze (ISO, `settings.workHours.days`): zapas ścieżki krytycznej liczony w nich. */
   workdays?: readonly number[];
+  /**
+   * `false` — bez ukończonych zadań (przełącznik „Ukończone” na osi); ukończone zadanie z otwartym potomkiem zostaje
+   * jako jego rodzic. Postęp liczony dalej ze wszystkich. Domyślnie ukończone są widoczne.
+   */
+  withDone?: boolean;
 }
 
 const isDone = (t: Pick<TimelineTask, 'status'>) => t.status === 'done';
@@ -123,10 +128,10 @@ export function timelineModel(projects: readonly TimelineProject[], tasks: reado
   };
   for (const list of children.values()) list.sort(byStart);
 
-  // Widoczne: z paskiem albo z widocznym potomkiem.
+  // Widoczne: z paskiem (bez `withDone: false` — też ukończone) albo z widocznym potomkiem.
   const visible = new Set<string>();
   const mark = (t: TimelineTask): boolean => {
-    let shown = !!spans.get(t.id) || !!options.withUndated;
+    let shown = (!!spans.get(t.id) || !!options.withUndated) && (options.withDone !== false || !isDone(t));
     for (const c of children.get(t.id) ?? []) if (mark(c)) shown = true;
     if (shown) visible.add(t.id);
     return shown;

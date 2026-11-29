@@ -1,4 +1,5 @@
 [
+  {"version":"0.49.7.0","kind":"w","date":"2026-11-29","title":"Web: oś czasu — status w kółku, ukończone przekreślone i przełącznik „Ukończone”, ścieżka krytyczna na czerwonawym tle wierszy"},
   {"version":"0.49.6.0","kind":"w","date":"2026-11-29","title":"Web: oś czasu — kółko ukończenia jak na listach zamiast kolumny „Status”, „+” przed okiem"},
   {"version":"0.49.5.0","kind":"w","date":"2026-11-29","title":"Web: oś czasu — kolumna „Status” i podgląd (oko); w pełnym ekranie panel zadania otwiera się obok, bez wychodzenia"},
   {"version":"0.49.4.0","kind":"w","date":"2026-11-28","title":"Web: pełny ekran także w Inboxie, Dziś, Zaległych, Nadchodzących, Bez terminu, tagu i zapisanym filtrze"},

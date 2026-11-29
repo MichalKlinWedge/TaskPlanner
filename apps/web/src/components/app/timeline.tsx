@@ -6,11 +6,12 @@
  * miesiąc. Przesunięcie i rozciągnięcie paska zapisuje daty (`timelineChangeOps`, z „Przesuń zależne”
  * albo „Tylko to zadanie”), pasek projektu przesuwa cały projekt (`shiftProjectOps`). Klik w wiersz
  * albo pasek zadania otwiera panel zadania (oko w wierszu — podgląd), a projektu — listę projektu; kółko przy
- * tytule (jak na liście) pokazuje i zmienia ukończenie. Zależność
+ * tytule (jak na liście) pokazuje i zmienia ukończenie, ukończone są przekreślone, a przełącznik „Ukończone” je
+ * ukrywa (`withDone`). Zależność
  * koniec→początek: przeciągnięcie z końca paska na początek drugiego — zapis dopiero po
  * `addDependencyOps` (blokada cyklu; SVAR cykle przyjmuje). Naruszenia: czerwone paski i strzałki
  * oraz lista z „Popraw”. „Ścieżka krytyczna” (core `criticalPath`, zapas w dniach roboczych z ustawień) barwi
- * zadania bez zapasu i ich zależności na pomarańczowo, dodaje kolumnę „Zapas” i podsumowanie projektów. Filtr „Projekty” ukrywa wybrane projekty (pamiętany w przeglądarce; nowy projekt
+ * zadania bez zapasu i ich zależności na pomarańczowo, ich całe wiersze daje na czerwonawym tle, dodaje kolumnę „Zapas” i podsumowanie projektów. Filtr „Projekty” ukrywa wybrane projekty (pamiętany w przeglądarce; nowy projekt
  * jest widoczny), „Eksport XLSX” zapisuje widoczne wiersze osi (`timelineSheet` + `xlsxWorkbook`).
  * Pole nad osią dodaje zadania do wybranego projektu (składnia szybkiego dodawania jak na listach), a „+” w
  * wierszu siatki — podzadanie zadania albo zadanie do tego projektu (rozwija zwinięty wiersz).
@@ -73,10 +74,13 @@ const SCALE_KEY = "tp-timeline-scale";
 const CASCADE_KEY = "tp-timeline-cascade";
 const HIDDEN_KEY = "tp-timeline-hidden";
 const UNDATED_KEY = "tp-timeline-undated";
+const DONE_KEY = "tp-timeline-done";
 const CRITICAL_KEY = "tp-timeline-critical";
 const WIDTHS_KEY = "tp-timeline-widths";
 const ADD_PROJECT_KEY = "tp-timeline-add-project";
 const PROJECT = "p:";
+/** Wysokość wiersza osi (`cellHeight` SVAR) — też dla pasów ścieżki krytycznej na wykresie. */
+const ROW_HEIGHT = 34;
 
 /** Wiersz osi (zadanie albo `PROJECT` + id listy) na liście, którą użytkownik może edytować. */
 const rowEditable = (d: AppData, rowId: string): boolean => {
@@ -126,8 +130,8 @@ const rowTask = (tasks: readonly ViewTask[], id: string): ViewTask | undefined =
   return byId.get(id);
 };
 /**
- * Tytuł w siatce jak wiersz listy: kółko ukończenia w kolorze priorytetu (odhacza; „w trakcie” / „oczekuje” obok
- * tytułu), znaczki osób (odpowiedzialny, uczestnicy); projekt — sam tytuł. „+” na edytowalnej liście dodaje
+ * Tytuł w siatce jak wiersz listy: kółko ukończenia w kolorze priorytetu (odhacza; status w środku — pół = w trakcie,
+ * „‖” = oczekuje, ✓ = gotowe — i w dymku), znaczki osób (odpowiedzialny, uczestnicy); projekt — sam tytuł. „+” na edytowalnej liście dodaje
  * podzadanie, oko otwiera podgląd zadania (jak na liście).
  */
 function TitleCell({ row: cellRow }: { row: object }) {
@@ -141,63 +145,78 @@ function TitleCell({ row: cellRow }: { row: object }) {
   const project = id.startsWith(PROJECT);
   const canAdd = !!onAdd && (project ? listEditable(data, id.slice(PROJECT.length)) : !!task && task.kind === "task" && listEditable(data, task.listId) && canAddSubtask(data.tasks, task.id));
   return (
-    <span className="flex min-w-0 items-center gap-1.5">
+    // „+” i oko leżą nakładką przy prawej krawędzi (widoczne po najechaniu na wiersz, przy fokusie i otwartym podglądzie),
+    // więc w wąskiej kolumnie tytuł nie traci miejsca.
+    <span className="relative flex w-full min-w-0 items-center gap-1.5">
       {task ? (
         // Kliknięcie nie dochodzi do siatki SVAR (zaznaczenie wiersza otwiera panel).
-        <span className="flex shrink-0" title={`Status: ${TASK_STATUS[task.status]}`} data-status={task.status} onMouseDown={(e) => e.stopPropagation()}>
-          <DoneCircle task={task} closed={!isOpen(task)} readOnly={!listEditable(data, task.listId)} onToggle={() => void toggle(task)} />
+        <span className="flex shrink-0" title={`Status: ${TASK_STATUS[task.status]}`} onMouseDown={(e) => e.stopPropagation()}>
+          <DoneCircle task={task} closed={!isOpen(task)} readOnly={!listEditable(data, task.listId)} onToggle={() => void toggle(task)} status />
         </span>
       ) : null}
       <span className={`truncate ${task && !isOpen(task) ? "text-[var(--muted)] line-through" : ""}`}>{title}</span>
-      {task?.status === "in_progress" || task?.status === "waiting" ? <span className="shrink-0 text-xs text-[var(--muted)]">{task.status === "in_progress" ? "w trakcie" : "oczekuje"}</span> : null}
       {task ? <PeopleBadges task={task} /> : null}
-      {canAdd ? (
-        <button
-          type="button"
-          className="tp-timeline-add ml-auto shrink-0 rounded px-1 text-base leading-5 font-semibold text-[var(--accent)] hover:bg-[var(--hover)]"
-          aria-label={project ? `Dodaj zadanie do „${title}”` : `Dodaj podzadanie do „${title}”`}
-          title={project ? "Dodaj zadanie do projektu" : "Dodaj podzadanie"}
-          data-testid="timeline-add-row"
-          // Kliknięcie nie dochodzi do siatki SVAR (zaznaczenie wiersza = otwarcie panelu albo listy projektu).
-          onMouseDown={(e) => e.stopPropagation()}
-          onClick={(e) => {
-            e.stopPropagation();
-            onAdd(id);
-          }}
-        >
-          +
-        </button>
-      ) : null}
-      {task ? (
-        <button
-          type="button"
-          className={`tp-timeline-eye ${canAdd ? "" : "ml-auto"} flex h-5 shrink-0 items-center rounded px-1 text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--accent)] aria-pressed:text-[var(--accent)]`}
-          aria-label={`Podgląd zadania „${title}”`}
-          title="Podgląd zadania"
-          aria-pressed={openTaskId === task.id && openTaskMode === "preview"}
-          data-testid="timeline-preview"
-          // Kliknięcie nie dochodzi do siatki SVAR (zaznaczenie wiersza otwiera panel w trybie edycji).
-          onMouseDown={(e) => e.stopPropagation()}
-          onClick={(e) => {
-            e.stopPropagation();
-            select(task.id);
-            openTask(task.id, "preview");
-          }}
-        >
-          <EyeIcon />
-        </button>
-      ) : null}
+      <span className="tp-timeline-actions absolute inset-y-0 right-0 flex items-center gap-0.5 pl-3">
+        {canAdd ? (
+          <button
+            type="button"
+            className="shrink-0 rounded px-1 text-base leading-5 font-semibold text-[var(--accent)] hover:bg-[var(--hover)]"
+            aria-label={project ? `Dodaj zadanie do „${title}”` : `Dodaj podzadanie do „${title}”`}
+            title={project ? "Dodaj zadanie do projektu" : "Dodaj podzadanie"}
+            data-testid="timeline-add-row"
+            // Kliknięcie nie dochodzi do siatki SVAR (zaznaczenie wiersza = otwarcie panelu albo listy projektu).
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              onAdd(id);
+            }}
+          >
+            +
+          </button>
+        ) : null}
+        {task ? (
+          <button
+            type="button"
+            className="flex h-5 shrink-0 items-center rounded px-1 text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--accent)] aria-pressed:text-[var(--accent)]"
+            aria-label={`Podgląd zadania „${title}”`}
+            title="Podgląd zadania"
+            aria-pressed={openTaskId === task.id && openTaskMode === "preview"}
+            data-testid="timeline-preview"
+            // Kliknięcie nie dochodzi do siatki SVAR (zaznaczenie wiersza otwiera panel w trybie edycji).
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              select(task.id);
+              openTask(task.id, "preview");
+            }}
+          >
+            <EyeIcon />
+          </button>
+        ) : null}
+      </span>
     </span>
   );
 }
 
+/** Komórka daty / liczby dni: ukończone zadanie przekreślone jak tytuł. */
+function DoneText({ row, children }: { row: object; children: string }) {
+  return <span className={"done" in row && row.done ? "text-[var(--muted)] line-through" : undefined}>{children}</span>;
+}
 // Wiersz bez żadnej daty (`barless`) ma w SVAR zastępczy dzisiejszy dzień — w tabeli „—”.
+function StartCell({ row }: { row: object }) {
+  return <DoneText row={row}>{"barless" in row ? "—" : shortDay((row as { start?: unknown }).start)}</DoneText>;
+}
+function DaysCell({ row }: { row: object }) {
+  return <DoneText row={row}>{"barless" in row ? "—" : String((row as { duration?: unknown }).duration ?? "")}</DoneText>;
+}
+
 // `resize` = szerokość kolumny przeciągana na krawędzi nagłówka. Uchwyt ostatniej kolumny leży pod podziałem
 // siatka / oś SVAR, więc na końcu jest wąska pusta kolumna `pad` — dzięki niej każdą kolumnę z danymi da się poszerzyć.
 const PAD_COLUMN: IColumnConfig = { id: "pad", header: "", width: 12, sort: false, template: () => "" };
 const DATA_COLUMNS: IColumnConfig[] = [
-  { id: "text", header: "Zadanie", flexgrow: 1, width: 200, sort: false, resize: true, cell: TitleCell },  { id: "start", header: "Początek", width: 78, align: "center", sort: false, resize: true, template: (v: unknown, row: object) => ("barless" in row ? "—" : shortDay(v)) },
-  { id: "duration", header: "Dni", width: 56, align: "center", sort: false, resize: true, template: (v: unknown, row: object) => ("barless" in row ? "—" : String(v ?? "")) },
+  { id: "text", header: "Zadanie", flexgrow: 1, width: 200, sort: false, resize: true, cell: TitleCell },
+  { id: "start", header: "Początek", width: 78, align: "center", sort: false, resize: true, cell: StartCell },
+  { id: "duration", header: "Dni", width: 56, align: "center", sort: false, resize: true, cell: DaysCell },
 ];
 const COLUMNS: IColumnConfig[] = [...DATA_COLUMNS, PAD_COLUMN];
 /** Z „Ścieżką krytyczną”: zapas zadania w dniach (roboczych); projekt, ukończone i bez paska — „—”. */
@@ -387,7 +406,7 @@ const Chart = memo(function Chart({ tasks, links, columns, scale, start, end, hi
           {...(gridWidth ? { gridWidth } : {})}
           scales={SCALES[scale].scales}
           cellWidth={SCALES[scale].cellWidth}
-          cellHeight={34}
+          cellHeight={ROW_HEIGHT}
           lengthUnit="day"
           durationUnit="day"
           start={start}
@@ -418,6 +437,8 @@ export function TimelineScreen({ data, ctx, active }: { data: AppData; ctx: View
   const [cascade, setCascadeState] = useState(() => readStored(CASCADE_KEY, ["1", "0"], "1") === "1");
   // Zadania bez terminu jako wiersze bez paska — widać całe drzewo projektu.
   const [withUndated, setWithUndatedState] = useState(() => readStored(UNDATED_KEY, ["1", "0"], "1") === "1");
+  // Ukończone zadania na osi (przekreślone); bez nich zostają tylko ukończeni rodzice otwartych podzadań.
+  const [withDone, setWithDoneState] = useState(() => readStored(DONE_KEY, ["1", "0"], "1") === "1");
   const [showCritical, setShowCriticalState] = useState(() => readStored(CRITICAL_KEY, ["1", "0"], "0") === "1");
   // Zapamiętane szerokości; po każdym przeciągnięciu wracają do propsów — SVAR przy przerysowaniu bierze kolumny z propsa.
   const [widthsVersion, setWidthsVersion] = useState(0);
@@ -495,9 +516,9 @@ export function TimelineScreen({ data, ctx, active }: { data: AppData; ctx: View
   // nie dostaje nowych tablic i nic nie rysuje — przełączenie < 150 ms).
   // Zapas ścieżki krytycznej w dniach roboczych z ustawień („Godziny pracy”).
   const workdays = settings.workHours.days;
-  const [cache, setCache] = useState(() => ({ projects, tasks: data.tasks, deps, withUndated, workdays, model: timelineModel(projects, data.tasks, deps, { withUndated, workdays }) }));
-  if (active && (cache.projects !== projects || cache.tasks !== data.tasks || cache.deps !== deps || cache.withUndated !== withUndated || cache.workdays !== workdays)) {
-    setCache({ projects, tasks: data.tasks, deps, withUndated, workdays, model: timelineModel(projects, data.tasks, deps, { withUndated, workdays }) });
+  const [cache, setCache] = useState(() => ({ projects, tasks: data.tasks, deps, withUndated, withDone, workdays, model: timelineModel(projects, data.tasks, deps, { withUndated, withDone, workdays }) }));
+  if (active && (cache.projects !== projects || cache.tasks !== data.tasks || cache.deps !== deps || cache.withUndated !== withUndated || cache.withDone !== withDone || cache.workdays !== workdays)) {
+    setCache({ projects, tasks: data.tasks, deps, withUndated, withDone, workdays, model: timelineModel(projects, data.tasks, deps, { withUndated, withDone, workdays }) });
   }
   const { model } = cache;
 
@@ -565,6 +586,10 @@ export function TimelineScreen({ data, ctx, active }: { data: AppData; ctx: View
     setWithUndatedState(on);
     remember(UNDATED_KEY, on ? "1" : "0");
   };
+  const setWithDone = (on: boolean) => {
+    setWithDoneState(on);
+    remember(DONE_KEY, on ? "1" : "0");
+  };
   const setShowCritical = (on: boolean) => {
     setShowCriticalState(on);
     remember(CRITICAL_KEY, on ? "1" : "0");
@@ -611,6 +636,34 @@ export function TimelineScreen({ data, ctx, active }: { data: AppData; ctx: View
     });
     return { ganttTasks, barless };
   }, [model.rows, closed, today, showCritical]);
+
+  // Ścieżka krytyczna: czerwonawe tło całych wierszy. W siatce — wiersz SVAR (`.wx-row[data-id]`); wykres nie ma
+  // elementów wierszy, więc pasy rysuje warstwa nad tłem `.wx-area` na wysokości widocznych wierszy (zwinięte gałęzie pominięte).
+  const criticalRowCss = useMemo(() => {
+    if (!showCritical) return "";
+    const hidden = new Set<string>();
+    const ids: string[] = [];
+    const tops: number[] = [];
+    let index = 0;
+    for (const t of ganttTasks) {
+      const id = String(t.id);
+      if (t.parent !== undefined && hidden.has(String(t.parent))) {
+        hidden.add(id);
+        continue;
+      }
+      if (t.open === false) hidden.add(id);
+      if (t.critical) {
+        ids.push(id);
+        tops.push(index * ROW_HEIGHT);
+      }
+      index++;
+    }
+    if (!ids.length) return "";
+    const grid = `${ids.map((id) => `.tp-timeline .wx-row[data-id=":${id}"]:not(.wx-selected)`).join(",")}{background:var(--critical-row)}`;
+    const stripe = "linear-gradient(var(--critical-row),var(--critical-row))";
+    const chart = `.tp-timeline .wx-area::before{content:"";position:absolute;inset:0;pointer-events:none;background-repeat:no-repeat;background-size:100% ${ROW_HEIGHT}px;background-image:${tops.map(() => stripe).join(",")};background-position:${tops.map((y) => `0 ${y}px`).join(",")}}`;
+    return grid + chart;
+  }, [ganttTasks, showCritical]);
 
   const ganttLinks = useMemo<ILink[]>(() => model.links.map((d) => ({ id: d.id, type: "e2s", source: d.predecessorId, target: d.successorId, lag: d.lagDays })), [model.links]);
 
@@ -833,6 +886,10 @@ export function TimelineScreen({ data, ctx, active }: { data: AppData; ctx: View
           <input type="checkbox" checked={withUndated} onChange={(e) => setWithUndated(e.target.checked)} />
           Bez terminu
         </label>
+        <label className="flex items-center gap-1.5 text-xs" title="Pokaż ukończone zadania (przekreślone). Bez zaznaczenia zostaje tylko ukończone zadanie, które ma otwarte podzadania." data-testid="timeline-done">
+          <input type="checkbox" checked={withDone} onChange={(e) => setWithDone(e.target.checked)} />
+          Ukończone
+        </label>
         <label className="flex items-center gap-1.5 text-xs" title="Zadania bez zapasu: ich spóźnienie przesuwa koniec projektu. Zapas w dniach roboczych z Ustawień (Godziny pracy).">
           <input type="checkbox" checked={showCritical} onChange={(e) => setShowCritical(e.target.checked)} />
           Ścieżka krytyczna
@@ -924,7 +981,7 @@ export function TimelineScreen({ data, ctx, active }: { data: AppData; ctx: View
       {projects.length ? (
         // Wiersze i paski SVAR nie mają `data-task-id` — klik w nie (też w oko otwartego zadania) nie zamyka panelu zadania.
         <div className={`overflow-hidden rounded-md border border-[var(--line)] ${full ? "min-h-0 flex-1" : "h-[calc(100vh-11rem)] min-h-80"}`} data-keep-task-panel>
-          <style>{criticalCss + linkCss + projectCss + barlessCss}</style>
+          <style>{criticalCss + criticalRowCss + linkCss + projectCss + barlessCss}</style>
           <AddRowContext.Provider value={addRow}>
             <Chart tasks={ganttTasks} links={ganttLinks} columns={columns} gridWidth={gridWidth} scale={scale} start={range.start} end={range.end} highlight={highlight} dark={dark} init={init} />
           </AddRowContext.Provider>

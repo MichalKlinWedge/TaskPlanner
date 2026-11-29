@@ -342,3 +342,31 @@ describe('projectDatesOps', () => {
     expect(projectDatesOps(project, { endDate: '2026-12-01' }).ops).toEqual([{ table: 'lists', id: 'p1', patch: { end_date: '2026-12-01' } }]);
   });
 });
+
+describe('ukończone na osi', () => {
+  it('`withDone: false` ukrywa ukończone, ale ukończony rodzic otwartego podzadania zostaje; postęp ze wszystkich', () => {
+    const tasks = [
+      task('a', '2026-11-20', '2026-11-23', { status: 'done' }),
+      task('b', '2026-11-24', '2026-11-25'),
+      task('parent', '2026-11-20', '2026-11-30', { status: 'done', sortKey: 'b' }),
+      task('kid', null, '2026-11-26', { parentId: 'parent' }),
+      task('kid-done', null, '2026-11-27', { parentId: 'parent', status: 'done' }),
+      task('loose', null, null, { status: 'done' }),
+    ];
+    const project = [{ id: 'p1', name: 'Remont', startDate: null, endDate: null }];
+    const all = timelineModel(project, tasks, [dep('a', 'b')], { withUndated: true });
+    expect(all.rows.map((r) => r.id)).toEqual(['p1', 'a', 'parent', 'kid', 'kid-done', 'b', 'loose']);
+
+    const open = timelineModel(project, tasks, [dep('a', 'b')], { withUndated: true, withDone: false });
+    expect(open.rows.map((r) => [r.id, r.done])).toEqual([
+      ['p1', false],
+      ['parent', true],
+      ['kid', false],
+      ['b', false],
+    ]);
+    expect(open.rows.find((r) => r.id === 'parent')?.progress).toBe(100);
+    expect(open.rows.find((r) => r.id === 'p1')?.progress).toBe(67);
+    // Zależność do ukrytego zadania znika z osi.
+    expect(open.links).toEqual([]);
+  });
+});

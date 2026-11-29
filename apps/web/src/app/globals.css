@@ -159,31 +159,34 @@ body {
   background: var(--danger);
   color: #fff;
 }
-/* „+” w wierszu siatki osi: widoczny po najechaniu na wiersz, przy fokusie i na ekranie dotykowym. */
-.tp-timeline .tp-timeline-add {
+/* „+” i oko w wierszu siatki osi: nakładka przy prawej krawędzi tytułu (z tłem wiersza i miękką krawędzią), widoczna
+   po najechaniu na wiersz, przy fokusie, przy otwartym podglądzie i na ekranie dotykowym — inaczej tytuł ma całą szerokość. */
+.tp-timeline .tp-timeline-actions {
+  --tp-actions-bg: var(--wx-background, var(--surface));
+  background: linear-gradient(to right, transparent, var(--tp-actions-bg) 0.75rem);
   opacity: 0;
+  pointer-events: none;
 }
-.tp-timeline .wx-row:hover .tp-timeline-add,
-.tp-timeline .tp-timeline-add:focus-visible {
+.tp-timeline .wx-row.wx-selected .tp-timeline-actions {
+  --tp-actions-bg: var(--wx-gantt-select-color, var(--surface));
+}
+.tp-timeline .wx-row:hover .tp-timeline-actions,
+.tp-timeline .tp-timeline-actions:focus-within,
+.tp-timeline .tp-timeline-actions:has([aria-pressed="true"]) {
   opacity: 1;
+  pointer-events: auto;
 }
 @media (pointer: coarse) {
-  .tp-timeline .tp-timeline-add {
+  .tp-timeline .tp-timeline-actions {
     opacity: 1;
+    pointer-events: auto;
   }
-}
-/* Oko (podgląd zadania) jak na liście: przygaszone, pełne po najechaniu na wiersz albo przy otwartym podglądzie. */
-.tp-timeline .tp-timeline-eye {
-  opacity: 0.5;
-}
-.tp-timeline .wx-row:hover .tp-timeline-eye,
-.tp-timeline .tp-timeline-eye:focus-visible,
-.tp-timeline .tp-timeline-eye[aria-pressed="true"] {
-  opacity: 1;
 }
 /* Ścieżka krytyczna (przełącznik na osi): zadania bez zapasu i ich zależności. */
 .tp-timeline {
   --critical: #ea580c;
+  /* Tło całych wierszy ścieżki krytycznej (siatka i pasy na wykresie, `criticalRowCss` w timeline.tsx). */
+  --critical-row: color-mix(in srgb, var(--danger) 11%, transparent);
 }
 .tp-timeline .tp-gantt-critical {
   background: var(--critical);

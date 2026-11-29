@@ -338,9 +338,14 @@ function TagChips({ tags }: { tags: readonly { id: string; name: string; color: 
   ));
 }
 
-/** Kółko ukończenia w kolorze priorytetu (wiersz zadania, karta tablicy). */
-export function DoneCircle({ task, closed, readOnly, onToggle, className = "" }: { task: ViewTask; closed: boolean; readOnly: boolean; onToggle: () => void; className?: string }) {
+/**
+ * Kółko ukończenia w kolorze priorytetu (wiersz zadania, karta tablicy). `status` — też stan otwartego zadania w środku
+ * kółka (oś czasu): „W trakcie” wypełnione do połowy, „Oczekuje” — „‖”.
+ */
+export function DoneCircle({ task, closed, readOnly, onToggle, className = "", status = false }: { task: ViewTask; closed: boolean; readOnly: boolean; onToggle: () => void; className?: string; status?: boolean }) {
   const color = PRIORITY[task.priority]?.color ?? PRIORITY[4].color;
+  const half = status && !closed && task.status === "in_progress";
+  const waiting = status && !closed && task.status === "waiting";
   return (
     <button
       type="button"
@@ -355,9 +360,10 @@ export function DoneCircle({ task, closed, readOnly, onToggle, className = "" }:
         onToggle();
       }}
       className={`relative flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border-2 text-[11px] text-white transition before:absolute before:-inset-[7px] before:content-[''] hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-40 ${className}`}
-      style={{ borderColor: color, background: closed ? color : `${color}14` }}
+      style={{ borderColor: color, background: closed ? color : half ? `linear-gradient(90deg, ${color} 50%, ${color}14 50%)` : `${color}14` }}
+      data-status={status ? task.status : undefined}
     >
-      {closed ? "✓" : ""}
+      {closed ? "✓" : waiting ? <span className="text-[10px] leading-none font-bold" style={{ color }} aria-hidden>‖</span> : ""}
     </button>
   );
 }
