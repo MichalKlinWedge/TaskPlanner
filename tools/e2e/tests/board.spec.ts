@@ -106,10 +106,11 @@ test('„⛶ Pełny ekran” przykrywa aplikację tablicą; przeciąganie dział
   await full.click();
   await expect(view).not.toHaveAttribute('data-full');
 
-  // Panel zadania jest poza warstwą — klik w kartę wychodzi z pełnego ekranu i otwiera zadanie.
+  // Klik w kartę otwiera zadanie w panelu po prawej nad warstwą — pełny ekran zostaje.
   await full.click();
   await expect(view).toHaveAttribute('data-full', 'true');
   await doing.locator('[data-card]').filter({ hasText: title }).click();
-  await expect(view).not.toHaveAttribute('data-full');
   await expect(page.locator('[data-task-panel]')).toBeVisible();
+  await expect(view).toHaveAttribute('data-full', 'true');
+  expect(await page.evaluate((y) => !!document.elementFromPoint(window.innerWidth - 20, y)?.closest('[data-task-panel]'), size.height / 2)).toBe(true);
 });

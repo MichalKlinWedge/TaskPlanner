@@ -1,10 +1,10 @@
-/** Widok listy: „⛶ Pełny ekran” przykrywa aplikację listą; Esc, przycisk i otwarcie zadania z niego wychodzą. */
+/** Widok listy: „⛶ Pełny ekran” przykrywa aplikację listą; Esc i przycisk z niego wychodzą, panel zadania staje nad nim. */
 import { uuidv7 } from '@taskplanner/core';
 
 import { expect, openApp, taskRow, test, unique } from '../src/fixtures.ts';
 import { sharedIds } from '../src/global-setup.ts';
 
-test('„⛶ Pełny ekran” listy: szybkie dodawanie działa w nim, Esc, przycisk i otwarcie zadania z niego wychodzą', async ({ page, server }) => {
+test('„⛶ Pełny ekran” listy: szybkie dodawanie działa w nim, Esc i przycisk z niego wychodzą, zadanie otwiera się nad nim', async ({ page, server }) => {
   const { workspace } = sharedIds(server.userId);
   const db = server.client;
   const must = async (query: PromiseLike<{ error: { message: string } | null }>) => {
@@ -53,12 +53,16 @@ test('„⛶ Pełny ekran” listy: szybkie dodawanie działa w nim, Esc, przyci
     await full.click();
     await expect(view).not.toHaveAttribute('data-full');
 
-    // Panel zadania jest poza warstwą — klik w zadanie wychodzi z pełnego ekranu i otwiera je.
+    // Klik w zadanie otwiera je w panelu po prawej nad warstwą — pełny ekran zostaje; Esc najpierw zamyka panel.
     await full.click();
     await expect(view).toHaveAttribute('data-full', 'true');
     await taskRow(page, first).getByText(first).click();
-    await expect(view).not.toHaveAttribute('data-full');
-    await expect(page.locator('[data-task-panel]')).toBeVisible();
+    const panel = page.locator('[data-task-panel]');
+    await expect(panel).toBeVisible();
+    await expect(view).toHaveAttribute('data-full', 'true');
+    await page.keyboard.press('Escape');
+    await expect(panel).toBeHidden();
+    await expect(view).toHaveAttribute('data-full', 'true');
   } finally {
     await must(db.from('lists').update({ deleted_at: new Date().toISOString() }).eq('id', list));
   }

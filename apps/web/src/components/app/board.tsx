@@ -6,17 +6,18 @@
  * kolumny, zwijanie kolumn. Tryb „Własne”: kolumny listy tablicy (`lists.board_columns`) —
  * dodawanie, zmiana nazwy, usuwanie (z cofnięciem) i przeciąganie kolumn za uchwyt. Warunek z PoC-5: kolumna rysuje porcję kart (`PAGE`) — tylko one są
  * sortowalne, reszta po „Pokaż więcej”. „⛶ Pełny ekran” (jak w kalendarzu i osi czasu) przykrywa aplikację
- * tablicą; Esc, przycisk albo otwarcie zadania z karty z niego wychodzą.
+ * tablicą; Esc i przycisk z niego wychodzą, otwarte zadanie staje w panelu po prawej nad warstwą.
  */
 import { closestCenter, closestCorners, DndContext, KeyboardSensor, PointerSensor, pointerWithin, useDroppable, useSensor, useSensors, type CollisionDetection, type DragEndEvent } from "@dnd-kit/core";
 import { horizontalListSortingStrategy, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { addBoardColumnOps, BOARD_BY, type BoardColumnDef, type TaskOp, boardColumns, boardDropOps, describeRecurrence, moveBoardColumnOps, removeBoardColumnOps, renameBoardColumnOps, isOpen, PRIORITY, relativeDay, tagsForWorkspace, type BoardBy, type BoardColumn, type LocalDate, type SmartBoard, type ViewContext, type ViewTask } from "@taskplanner/core";
-import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 import { listEditable, type AppData } from "@/lib/app-data";
 
 import { useAppEnv } from "./app-env";
+import { keyForTaskPanel } from "./full-view";
 import { PeopleBadges } from "./people-badges";
 import { QuickAdd } from "./quick-add";
 import { TAG_CHIP, tagChipStyle } from "./tag-chip";
@@ -61,15 +62,11 @@ interface ColumnEdit {
   onRemove: () => void;
 }
 
-/** Wyjście z pełnego ekranu tablicy przed otwarciem zadania (panel zadania jest poza warstwą). */
-const LeaveFull = createContext<() => void>(() => undefined);
-
 /** Klawiatura na karcie: Spacja podnosi / upuszcza, Enter (poza przeciąganiem) otwiera zadanie. */
 const KEYBOARD_CODES = { start: ["Space"], cancel: ["Escape"], end: ["Space", "Enter"] };
 
 const Card = memo(function Card({ task, column, by, today, tags, listName, parentTitle, progress }: { task: ViewTask; column: string; by: BoardBy; today: LocalDate; tags: readonly { id: string; name: string; color: string | null }[]; listName?: string; parentTitle?: string; progress?: { done: number; total: number } }) {
   const { openTask, select, selectedIds, data } = useAppEnv();
-  const leaveFull = useContext(LeaveFull);
   const { toggle } = useTaskActions();
   // Karta listy „tylko podgląd” nie daje się chwycić, ale zostaje miejscem upuszczenia innych.
   const readOnly = !listEditable(data, task.listId);
@@ -87,7 +84,6 @@ const Card = memo(function Card({ task, column, by, today, tags, listName, paren
         if (e.key === "Enter" && e.target === e.currentTarget) {
           e.preventDefault();
           select(task.id);
-          leaveFull();
           openTask(task.id);
           return;
         }
@@ -97,7 +93,6 @@ const Card = memo(function Card({ task, column, by, today, tags, listName, paren
       onClick={(e) => {
         if (e.ctrlKey || e.metaKey) return select(task.id, "toggle");
         select(task.id);
-        leaveFull();
         openTask(task.id);
       }}
       className={`${readOnly ? "cursor-pointer" : "cursor-grab"} rounded-md border border-l-4 border-[var(--line)] bg-[var(--surface)] px-2.5 py-2 text-sm shadow-sm ${isDragging ? "opacity-40" : ""} ${selectedIds.has(task.id) ? "ring-2 ring-[var(--accent)]" : ""}`}
@@ -463,7 +458,7 @@ export function Board({
   useEffect(() => {
     if (!full) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented || dragging.current) return;
+      if (e.key !== "Escape" || e.defaultPrevented || dragging.current || keyForTaskPanel()) return;
       const t = e.target;
       if (t instanceof HTMLElement && (t.isContentEditable || t.closest("input, textarea, select, [role=dialog], [role=menu]"))) return;
       e.preventDefault();
@@ -507,7 +502,6 @@ export function Board({
   };
 
   return (
-    <LeaveFull.Provider value={exitFull}>
     <div className={`flex min-h-0 flex-col gap-2 ${full ? "fixed inset-0 z-[25] overflow-auto bg-[var(--background)] p-3" : ""}`} data-testid="board-view" data-full={full || undefined}>
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <span className="text-[var(--muted)]">Kolumny:</span>
@@ -587,6 +581,5 @@ export function Board({
         </div>
       </DndContext>
     </div>
-    </LeaveFull.Provider>
   );
 }

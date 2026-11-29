@@ -51,7 +51,7 @@ test('„+” w wierszu projektu dodaje zadanie, a w wierszu zadania — podzada
   await expect(timeline.locator('.wx-row').filter({ hasText: sub })).toBeVisible();
 });
 
-test('„⛶ Pełny ekran” przykrywa aplikację osią; Esc, przycisk i otwarcie zadania z niego wychodzą', async ({ page, server }) => {
+test('„⛶ Pełny ekran” przykrywa aplikację osią; Esc i przycisk z niego wychodzą, zadanie otwiera się nad nim', async ({ page, server }) => {
   await server.waitForTask(E2E_TIMELINE_TASK);
   await openApp(page, '#/timeline');
   const timeline = page.getByTestId('timeline');
@@ -80,10 +80,27 @@ test('„⛶ Pełny ekran” przykrywa aplikację osią; Esc, przycisk i otwarci
   await full.click();
   await expect(timeline).not.toHaveAttribute('data-full');
 
-  // Panel zadania jest poza warstwą — kliknięcie wiersza wychodzi z pełnego ekranu i otwiera zadanie.
+  // Kliknięcie wiersza otwiera zadanie w panelu po prawej nad warstwą — pełny ekran zostaje, oś zwęża się o panel.
   await full.click();
   await expect(timeline).toHaveAttribute('data-full', 'true');
-  await timeline.locator('.wx-row').filter({ hasText: E2E_TIMELINE_TASK }).first().click();
+  const row = timeline.locator('.wx-row').filter({ hasText: E2E_TIMELINE_TASK }).first();
+  await row.click();
+  const panel = page.locator('[data-task-panel]');
+  await expect(panel).toBeVisible();
+  await expect(timeline).toHaveAttribute('data-full', 'true');
+  await expect.poll(async () => (await timeline.boundingBox())!.width + (await panel.boundingBox())!.width).toBe(size.width);
+  expect(await page.evaluate((y) => !!document.elementFromPoint(window.innerWidth - 20, y)?.closest('[data-task-panel]'), size.height / 2)).toBe(true);
+
+  // Status w siatce, oko przełącza panel w podgląd.
+  await expect(row.locator('[data-status]')).toBeVisible();
+  await row.getByTestId('timeline-preview').click();
+  await expect(page.getByTestId('task-mode-switch')).toContainText('Edytuj');
+  await expect(row.getByTestId('timeline-preview')).toHaveAttribute('aria-pressed', 'true');
+
+  // Esc najpierw zamyka panel, potem pełny ekran.
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
+  await expect(timeline).toHaveAttribute('data-full', 'true');
+  await page.keyboard.press('Escape');
   await expect(timeline).not.toHaveAttribute('data-full');
-  await expect(page.locator('[data-task-panel]')).toBeVisible();
 });

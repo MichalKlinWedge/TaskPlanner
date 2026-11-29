@@ -5,7 +5,8 @@
  * podzadania, paski od `start_date` do `due_date`, postęp, linia „dziś”, skale dzień / tydzień /
  * miesiąc. Przesunięcie i rozciągnięcie paska zapisuje daty (`timelineChangeOps`, z „Przesuń zależne”
  * albo „Tylko to zadanie”), pasek projektu przesuwa cały projekt (`shiftProjectOps`). Klik w wiersz
- * albo pasek zadania otwiera panel zadania, a projektu — listę projektu. Zależność
+ * albo pasek zadania otwiera panel zadania (oko w wierszu — podgląd), a projektu — listę projektu; kolumna
+ * „Status” pokazuje status zadania. Zależność
  * koniec→początek: przeciągnięcie z końca paska na początek drugiego — zapis dopiero po
  * `addDependencyOps` (blokada cyklu; SVAR cykle przyjmuje). Naruszenia: czerwone paski i strzałki
  * oraz lista z „Popraw”. „Ścieżka krytyczna” (core `criticalPath`, zapas w dniach roboczych z ustawień) barwi
@@ -34,6 +35,7 @@ import {
   READONLY_LIST_NOTE,
   removeDependencyOps,
   shiftProjectOps,
+  TASK_STATUS,
   timelineChangeOps,
   timelineFileName,
   timelineGridSheet,
@@ -45,6 +47,7 @@ import {
   type LocalDate,
   type ProfileSettings,
   type Span,
+  type TaskStatus,
   type TimelineModel,
   type ViewContext,
   type ViewTask,
@@ -59,9 +62,11 @@ import { useRoute } from "@/lib/route";
 import { useAppEnv } from "./app-env";
 import { ExportButton } from "./export";
 import { Check, Popover } from "./filter-bar";
+import { keyForTaskPanel } from "./full-view";
 import { PeopleBadges } from "./people-badges";
 import { QuickAdd } from "./quick-add";
 import { useTaskActions } from "./task-item";
+import { EyeIcon } from "./ui";
 
 type Scale = "day" | "week" | "month";
 const SCALE_KEY = "tp-timeline-scale";
@@ -115,15 +120,21 @@ const shortDay = (d: unknown) => (d instanceof Date ? `${pad(d.getDate())}.${pad
 const tasksById = new WeakMap<readonly ViewTask[], Map<string, ViewTask>>();
 /** „+” w wierszu siatki (id wiersza osi): podzadanie zadania albo zadanie projektu. */
 const AddRowContext = createContext<((rowId: string) => void) | null>(null);
-/** Tytuł w siatce + znaczki osób (odpowiedzialny, uczestnicy) jak na liście; projekt — sam tytuł. „+” na edytowalnej liście. */
+const rowTask = (tasks: readonly ViewTask[], id: string): ViewTask | undefined => {
+  let byId = tasksById.get(tasks);
+  if (!byId) tasksById.set(tasks, (byId = new Map(tasks.map((t) => [t.id, t]))));
+  return byId.get(id);
+};
+/**
+ * Tytuł w siatce + znaczki osób (odpowiedzialny, uczestnicy) jak na liście; projekt — sam tytuł. Oko otwiera podgląd
+ * zadania (jak na liście), „+” na edytowalnej liście dodaje podzadanie.
+ */
 function TitleCell({ row: cellRow }: { row: object }) {
   const row = cellRow as { id?: unknown; text?: unknown };
-  const { data } = useAppEnv();
+  const { data, openTask, openTaskId, openTaskMode, select } = useAppEnv();
   const onAdd = useContext(AddRowContext);
-  let byId = tasksById.get(data.tasks);
-  if (!byId) tasksById.set(data.tasks, (byId = new Map(data.tasks.map((t) => [t.id, t]))));
   const id = String(row.id);
-  const task = byId.get(id);
+  const task = rowTask(data.tasks, id);
   const title = String(row.text ?? "");
   const project = id.startsWith(PROJECT);
   const canAdd = !!onAdd && (project ? listEditable(data, id.slice(PROJECT.length)) : !!task && task.kind === "task" && listEditable(data, task.listId) && canAddSubtask(data.tasks, task.id));
@@ -131,10 +142,29 @@ function TitleCell({ row: cellRow }: { row: object }) {
     <span className="flex min-w-0 items-center gap-1.5">
       <span className="truncate">{title}</span>
       {task ? <PeopleBadges task={task} /> : null}
+      {task ? (
+        <button
+          type="button"
+          className="tp-timeline-eye ml-auto flex h-5 shrink-0 items-center rounded px-1 text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--accent)] aria-pressed:text-[var(--accent)]"
+          aria-label={`Podgląd zadania „${title}”`}
+          title="Podgląd zadania"
+          aria-pressed={openTaskId === task.id && openTaskMode === "preview"}
+          data-testid="timeline-preview"
+          // Kliknięcie nie dochodzi do siatki SVAR (zaznaczenie wiersza otwiera panel w trybie edycji).
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            select(task.id);
+            openTask(task.id, "preview");
+          }}
+        >
+          <EyeIcon />
+        </button>
+      ) : null}
       {canAdd ? (
         <button
           type="button"
-          className="tp-timeline-add ml-auto shrink-0 rounded px-1 text-base leading-5 font-semibold text-[var(--accent)] hover:bg-[var(--hover)]"
+          className={`tp-timeline-add ${task ? "" : "ml-auto"} shrink-0 rounded px-1 text-base leading-5 font-semibold text-[var(--accent)] hover:bg-[var(--hover)]`}
           aria-label={project ? `Dodaj zadanie do „${title}”` : `Dodaj podzadanie do „${title}”`}
           title={project ? "Dodaj zadanie do projektu" : "Dodaj podzadanie"}
           data-testid="timeline-add-row"
@@ -152,12 +182,33 @@ function TitleCell({ row: cellRow }: { row: object }) {
   );
 }
 
+const STATUS_TONE: Record<TaskStatus, string> = {
+  todo: "text-[var(--muted)]",
+  in_progress: "text-sky-700 dark:text-sky-300",
+  waiting: "text-amber-700 dark:text-amber-300",
+  done: "text-emerald-700 dark:text-emerald-300",
+  cancelled: "text-[var(--muted)] line-through",
+};
+const STATUS_MARK: Record<TaskStatus, string> = { todo: "○", in_progress: "◐", waiting: "⏸", done: "✓", cancelled: "✕" };
+/** Status zadania (`TASK_STATUS`) w siatce; projekt — „—”. */
+function StatusCell({ row: cellRow }: { row: object }) {
+  const { data } = useAppEnv();
+  const task = rowTask(data.tasks, String((cellRow as { id?: unknown }).id));
+  if (!task) return <span className="text-[var(--muted)]">—</span>;
+  return (
+    <span className={`truncate text-xs ${STATUS_TONE[task.status]}`} title={TASK_STATUS[task.status]} data-status={task.status}>
+      <span aria-hidden>{STATUS_MARK[task.status]}</span> {TASK_STATUS[task.status]}
+    </span>
+  );
+}
+
 // Wiersz bez żadnej daty (`barless`) ma w SVAR zastępczy dzisiejszy dzień — w tabeli „—”.
 // `resize` = szerokość kolumny przeciągana na krawędzi nagłówka. Uchwyt ostatniej kolumny leży pod podziałem
 // siatka / oś SVAR, więc na końcu jest wąska pusta kolumna `pad` — dzięki niej każdą kolumnę z danymi da się poszerzyć.
 const PAD_COLUMN: IColumnConfig = { id: "pad", header: "", width: 12, sort: false, template: () => "" };
 const DATA_COLUMNS: IColumnConfig[] = [
   { id: "text", header: "Zadanie", flexgrow: 1, width: 200, sort: false, resize: true, cell: TitleCell },
+  { id: "status", header: "Status", width: 124, sort: false, resize: true, cell: StatusCell },
   { id: "start", header: "Początek", width: 78, align: "center", sort: false, resize: true, template: (v: unknown, row: object) => ("barless" in row ? "—" : shortDay(v)) },
   { id: "duration", header: "Dni", width: 56, align: "center", sort: false, resize: true, template: (v: unknown, row: object) => ("barless" in row ? "—" : String(v ?? "")) },
 ];
@@ -402,8 +453,8 @@ export function TimelineScreen({ data, ctx, active }: { data: AppData; ctx: View
   const [addParent, setAddParent] = useState<{ id: string; title: string; listId: string } | null>(null);
   const [addFocus, setAddFocus] = useState(0);
   // Pełny ekran (jak w „Karteczkach”): oś przykrywa aplikację (warstwa `fixed`), a przeglądarka — o ile
-  // pozwoli — przechodzi w tryb pełnoekranowy. Panel zadania jest poza warstwą, więc otwarcie zadania
-  // (albo listy projektu) wychodzi z pełnego ekranu.
+  // pozwoli — przechodzi w tryb pełnoekranowy. Panel zadania staje po prawej nad warstwą (globals.css),
+  // więc otwarcie zadania zostawia pełny ekran; lista projektu to inny widok — z niego wychodzi.
   const [full, setFull] = useState(false);
   const api = useRef<IApi | null>(null);
   const { today, workspaceId } = ctx;
@@ -432,11 +483,12 @@ export function TimelineScreen({ data, ctx, active }: { data: AppData; ctx: View
   useEffect(() => {
     if (!active && document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
   }, [active]);
-  // Esc (bez przeglądarkowego pełnego ekranu, np. odmowa API) — poza polami tekstowymi (szybkie dodawanie ma własne Esc).
+  // Esc (bez przeglądarkowego pełnego ekranu, np. odmowa API) — poza polami tekstowymi (szybkie dodawanie ma własne Esc)
+  // i przy otwartym panelu zadania (wtedy zamyka panel).
   useEffect(() => {
     if (!full) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (e.key !== "Escape" || e.defaultPrevented || keyForTaskPanel()) return;
       const t = e.target;
       if (t instanceof HTMLElement && (t.isContentEditable || t.closest("input, textarea, select, [role=dialog]"))) return;
       e.preventDefault();
@@ -446,13 +498,6 @@ export function TimelineScreen({ data, ctx, active }: { data: AppData; ctx: View
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [full, exitFull]);
-  const openFromTimeline = useCallback(
-    (id: string) => {
-      exitFull();
-      openTask(id);
-    },
-    [exitFull, openTask],
-  );
 
   const allProjects = useMemo(
     () => data.lists.filter((l) => l.kind === "project" && (!workspaceId || l.workspaceId === workspaceId)).map((l) => ({ id: l.id, name: l.name, color: l.color, startDate: l.startDate, endDate: l.endDate })),
@@ -644,7 +689,6 @@ export function TimelineScreen({ data, ctx, active }: { data: AppData; ctx: View
         const id = ev.id === null ? null : String(ev.id);
         if (id && !id.startsWith(PROJECT)) {
           select(id);
-          exitFull();
           openTask(id);
         }
         return false;
@@ -655,8 +699,10 @@ export function TimelineScreen({ data, ctx, active }: { data: AppData; ctx: View
       gantt.on("select-task", (ev: { id: string | number; toggle?: boolean; range?: boolean }) => {
         const id = String(ev.id);
         if (typeof ev.toggle !== "boolean" || ev.toggle || ev.range) return;
-        exitFull();
-        if (id.startsWith(PROJECT)) return navigate({ view: "list", id: id.slice(PROJECT.length) });
+        if (id.startsWith(PROJECT)) {
+          exitFull();
+          return navigate({ view: "list", id: id.slice(PROJECT.length) });
+        }
         select(id);
         openTask(id);
       });
@@ -779,7 +825,7 @@ export function TimelineScreen({ data, ctx, active }: { data: AppData; ctx: View
     .join("");
 
   return (
-    <section className={`tp-timeline flex flex-col gap-2 ${full ? "fixed inset-0 z-[25] bg-[var(--background)] p-3" : ""}`} aria-label="Oś czasu" data-testid="timeline" data-full={full || undefined}>
+    <section className={`tp-timeline flex flex-col gap-2 ${full ? "@container fixed inset-0 z-[25] bg-[var(--background)] p-3 [--tp-pad:0px]" : ""}`} aria-label="Oś czasu" data-testid="timeline" data-full={full || undefined}>
       <header className="tp-view-header flex flex-wrap items-center gap-2">
         <h1 className="mr-2 text-xl font-semibold">Oś czasu</h1>
         <div className="flex overflow-hidden rounded-md border border-[var(--line)] text-xs" role="group" aria-label="Skala">
@@ -886,10 +932,11 @@ export function TimelineScreen({ data, ctx, active }: { data: AppData; ctx: View
         </div>
       ) : null}
 
-      {showCritical && projects.length ? <CriticalSummary model={model} projects={projects} titleOf={titleOf} openTask={openFromTimeline} /> : null}
+      {showCritical && projects.length ? <CriticalSummary model={model} projects={projects} titleOf={titleOf} openTask={openTask} /> : null}
 
       {projects.length ? (
-        <div className={`overflow-hidden rounded-md border border-[var(--line)] ${full ? "min-h-0 flex-1" : "h-[calc(100vh-11rem)] min-h-80"}`}>
+        // Wiersze i paski SVAR nie mają `data-task-id` — klik w nie (też w oko otwartego zadania) nie zamyka panelu zadania.
+        <div className={`overflow-hidden rounded-md border border-[var(--line)] ${full ? "min-h-0 flex-1" : "h-[calc(100vh-11rem)] min-h-80"}`} data-keep-task-panel>
           <style>{criticalCss + linkCss + projectCss + barlessCss}</style>
           <AddRowContext.Provider value={addRow}>
             <Chart tasks={ganttTasks} links={ganttLinks} columns={columns} gridWidth={gridWidth} scale={scale} start={range.start} end={range.end} highlight={highlight} dark={dark} init={init} />
@@ -905,7 +952,7 @@ export function TimelineScreen({ data, ctx, active }: { data: AppData; ctx: View
       ) : (
         <p className="py-6 text-sm text-[var(--muted)]">Brak projektów — oś czasu pokazuje listy typu „projekt” z ich zadaniami. Projekt utworzysz w „Przestrzenie i listy”.</p>
       )}
-      <p className={`text-xs text-[var(--muted)] ${full ? "hidden" : ""}`}>Przeciągnij pasek, żeby zmienić daty, krawędź — żeby zmienić początek albo koniec. Zależność: z prawego końca paska na lewy koniec następnego; kliknij strzałkę, żeby ją usunąć. Kliknięcie paska albo wiersza otwiera zadanie, „+” w wierszu dodaje podzadanie (w wierszu projektu — zadanie).</p>
+      <p className={`text-xs text-[var(--muted)] ${full ? "hidden" : ""}`}>Przeciągnij pasek, żeby zmienić daty, krawędź — żeby zmienić początek albo koniec. Zależność: z prawego końca paska na lewy koniec następnego; kliknij strzałkę, żeby ją usunąć. Kliknięcie paska albo wiersza otwiera zadanie, oko — jego podgląd, „+” w wierszu dodaje podzadanie (w wierszu projektu — zadanie).</p>
     </section>
   );
 }

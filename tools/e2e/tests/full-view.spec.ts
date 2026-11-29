@@ -20,7 +20,7 @@ async function expectFull(page: Page, heading: string | RegExp) {
   await expect(view.getByRole('heading', { name: heading, level: 1 })).toBeVisible();
 }
 
-test('„Dziś” na pełnym ekranie: dodawanie działa w nim, Esc i otwarcie zadania z niego wychodzą', async ({ page, server }) => {
+test('„Dziś” na pełnym ekranie: dodawanie działa w nim, Esc z niego wychodzi, otwarte zadanie staje w panelu nad nim', async ({ page, server }) => {
   await openApp(page, '#/today');
   const view = page.getByTestId('full-view');
   const full = page.getByTestId('view-full');
@@ -43,8 +43,8 @@ test('„Dziś” na pełnym ekranie: dodawanie działa w nim, Esc i otwarcie za
   await full.click();
   await expect(view).toHaveAttribute('data-full', 'true');
   await taskRow(page, title).getByText(title).click();
-  await expect(view).not.toHaveAttribute('data-full');
   await expect(page.locator('[data-task-panel]')).toBeVisible();
+  await expect(view).toHaveAttribute('data-full', 'true');
 });
 
 test('widok tagu na pełnym ekranie, przycisk z niego wychodzi', async ({ page, server }) => {

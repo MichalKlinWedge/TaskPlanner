@@ -3,14 +3,21 @@
 /**
  * Pełny ekran widoków z listą zadań (lista / projekt, Inbox, Dziś, Zaległe, Nadchodzące, Bez terminu, tag, zapisany
  * filtr) — jak w tablicy, karteczkach, kalendarzu i osi czasu: widok przykrywa aplikację (warstwa `fixed`,
- * przewijana), a przeglądarka — o ile pozwoli — przechodzi w tryb pełnoekranowy. Panel zadania jest poza warstwą,
- * więc otwarcie zadania (z wiersza, klawiatury, palety) z niego wychodzi; tak samo Esc, przycisk i wyłączenie
- * (`enabled = false`, np. przełączenie na tablicę, która ma własny pełny ekran).
+ * przewijana), a przeglądarka — o ile pozwoli — przechodzi w tryb pełnoekranowy. Otwarty panel zadania stoi po
+ * prawej nad warstwą (reguła `[data-full]` w globals.css), więc otwarcie zadania zostawia pełny ekran. Wychodzą z
+ * niego Esc (przy otwartym panelu najpierw zamyka panel), przycisk i wyłączenie (`enabled = false`, np. przełączenie
+ * na tablicę, która ma własny pełny ekran).
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
-import { useAppEnv } from "./app-env";
 import { Button } from "./ui";
+
+// Czy panel zadania był otwarty, gdy padł klawisz — zapisane w fazie przechwytywania, zanim `shell.tsx` (Esc) zamknie
+// panel; inaczej słuchacz pełnego ekranu wołany po nim widziałby już zamknięty panel i od razu wychodził z warstwy.
+let panelAtKey = false;
+if (typeof window !== "undefined") window.addEventListener("keydown", () => void (panelAtKey = document.querySelector("[data-task-panel]") !== null), true);
+/** Esc przy otwartym panelu zadania zamyka panel (`shell.tsx`), a nie pełny ekran widoku. */
+export const keyForTaskPanel = () => panelAtKey;
 
 export interface FullView {
   full: boolean;
@@ -21,13 +28,7 @@ export interface FullView {
 }
 
 export function useFullView({ enabled = true, testId = "view-full", label = "Widok" }: { enabled?: boolean; testId?: string; label?: string } = {}): FullView {
-  const { openTaskId } = useAppEnv();
   const [full, setFull] = useState(false);
-  const [seenTask, setSeenTask] = useState(openTaskId);
-  if (openTaskId !== seenTask) {
-    setSeenTask(openTaskId);
-    if (openTaskId && full) setFull(false);
-  }
   if (full && !enabled) setFull(false);
   const enter = useCallback(() => {
     setFull(true);
@@ -45,9 +46,9 @@ export function useFullView({ enabled = true, testId = "view-full", label = "Wid
     const onChange = () => {
       if (!document.fullscreenElement) setFull(false);
     };
-    // Esc bez przeglądarkowego pełnego ekranu — poza polami i okienkami.
+    // Esc bez przeglądarkowego pełnego ekranu — poza polami, okienkami i otwartym panelem zadania.
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (e.key !== "Escape" || e.defaultPrevented || keyForTaskPanel()) return;
       const t = e.target;
       if (t instanceof HTMLElement && (t.isContentEditable || t.closest("input, textarea, select, [role=dialog], [role=menu]"))) return;
       e.preventDefault();

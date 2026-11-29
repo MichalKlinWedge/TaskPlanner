@@ -124,6 +124,24 @@ body {
   background-image: repeating-linear-gradient(135deg, transparent 0 6px, color-mix(in srgb, var(--muted) 14%, transparent) 6px 12px);
 }
 
+/* Pełny ekran widoku (warstwa `fixed` z `data-full`: lista, tablica, karteczki, kalendarz, oś czasu) z otwartym
+   panelem zadania: na szerokim ekranie panel stoi po prawej nad warstwą, a warstwa zwęża się o jego szerokość
+   (`--tp-task-panel-space` ustawia `PanelFrame`); panel w trybie „pełny widok” przykrywa całe okno. Na wąskim
+   ekranie panel i tak przykrywa wszystko (`fixed inset-0 z-30`). */
+@media (min-width: 64rem) {
+  body:has([data-full]) [data-task-panel] {
+    position: fixed;
+    inset: 0 0 0 auto;
+    z-index: 26;
+  }
+  body:has([data-full]) [data-task-panel="full"] {
+    left: 0;
+  }
+  body:has([data-task-panel=""]) [data-full] {
+    right: var(--tp-task-panel-space, 0px);
+  }
+}
+
 /* Oś czasu (`components/app/timeline.tsx`, SVAR Gantt). */
 .tp-timeline .wx-gantt {
   font-family: inherit;
@@ -153,6 +171,15 @@ body {
   .tp-timeline .tp-timeline-add {
     opacity: 1;
   }
+}
+/* Oko (podgląd zadania) jak na liście: przygaszone, pełne po najechaniu na wiersz albo przy otwartym podglądzie. */
+.tp-timeline .tp-timeline-eye {
+  opacity: 0.5;
+}
+.tp-timeline .wx-row:hover .tp-timeline-eye,
+.tp-timeline .tp-timeline-eye:focus-visible,
+.tp-timeline .tp-timeline-eye[aria-pressed="true"] {
+  opacity: 1;
 }
 /* Ścieżka krytyczna (przełącznik na osi): zadania bez zapasu i ich zależności. */
 .tp-timeline {

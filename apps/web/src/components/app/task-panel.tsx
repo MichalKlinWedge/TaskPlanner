@@ -1057,6 +1057,20 @@ function PanelFrame({ onClose, actions, children }: { onClose: () => void; actio
     } catch {}
   };
 
+  // Szerokość panelu dla warstwy pełnego ekranu widoku (reguła `[data-full]` w globals.css zwęża ją o panel).
+  const frame = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = frame.current;
+    if (!el) return;
+    const root = document.documentElement.style;
+    const observer = new ResizeObserver(() => root.setProperty("--tp-task-panel-space", `${el.offsetWidth}px`));
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      root.removeProperty("--tp-task-panel-space");
+    };
+  }, []);
+
   const drag = (event: ReactPointerEvent<HTMLDivElement>) => {
     event.preventDefault();
     const handle = event.currentTarget;
@@ -1076,7 +1090,7 @@ function PanelFrame({ onClose, actions, children }: { onClose: () => void; actio
 
   return (
     // `data-task-panel="full"` ukrywa <main> obok (reguła `:has` w shell.tsx).
-    <div data-task-panel={full ? "full" : ""} className={`fixed inset-0 z-30 flex bg-[var(--background)] lg:static lg:z-auto lg:border-l lg:border-[var(--line)] ${full ? "lg:min-w-0 lg:flex-1" : "lg:shrink-0"}`}>
+    <div ref={frame} data-task-panel={full ? "full" : ""} className={`fixed inset-0 z-30 flex bg-[var(--background)] lg:static lg:z-auto lg:border-l lg:border-[var(--line)] ${full ? "lg:min-w-0 lg:flex-1" : "lg:shrink-0"}`}>
       <div
         role="separator"
         aria-orientation="vertical"

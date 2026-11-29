@@ -170,8 +170,8 @@ export function Shell({
   }, []);
   // Klik poza panelem zadania zamyka go — po obsłudze kliknięcia (zamknięcie przy `pointerdown` przesunęłoby
   // układ pod kursorem), chyba że to kliknięcie otworzyło inne zadanie. Bez zamykania: wiersze i karty zadań
-  // (zaznaczanie, odhaczanie, przeciąganie), okna dialogowe, komunikat z „Cofnij”, pasek boczny (zamyka sam)
-  // i pasek przewijania.
+  // (zaznaczanie, odhaczanie, przeciąganie; też obszar z `data-keep-task-panel`, np. oś czasu), okna dialogowe,
+  // komunikat z „Cofnij”, pasek boczny (zamyka sam) i pasek przewijania.
   const openTaskRef = useRef(openTaskId);
   useLayoutEffect(() => {
     openTaskRef.current = openTaskId;
@@ -189,7 +189,7 @@ export function Shell({
           !!target?.isConnected &&
           e.button === 0 &&
           !scrollbar &&
-          !target.closest('aside[aria-label="Zadanie"], [data-task-panel], #sidebar, [role=dialog], [role=status], [data-task-id], [data-card], [data-bulk-bar], [data-notifications]'),
+          !target.closest('aside[aria-label="Zadanie"], [data-task-panel], #sidebar, [role=dialog], [role=status], [data-task-id], [data-card], [data-keep-task-panel], [data-bulk-bar], [data-notifications]'),
       };
     };
     const onClick = () => {

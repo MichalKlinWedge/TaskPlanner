@@ -11,7 +11,7 @@
  * „Pokaż” (`calendar-sources.tsx`) wybiera listy i kalendarze zewnętrzne w widoku. Prawy przycisk (albo
  * klawisz menu / Shift+F10) na bloku zadania otwiera jego menu, klik w wydarzenie zewnętrzne — szczegóły
  * (`calendar-menus.tsx`). „⛶ Pełny ekran” (jak w osi czasu i „Karteczkach”) przykrywa aplikację kalendarzem;
- * Esc, przycisk albo otwarcie zadania z niego wychodzą.
+ * Esc i przycisk z niego wychodzą, otwarte zadanie staje w panelu po prawej nad warstwą.
  *
  * Czas zadań jest pływający, więc kalendarz pracuje w „UTC” jako zegarze ściennym (bez stref) —
  * „teraz” to zegar ścienny strefy z ustawień.
@@ -60,6 +60,7 @@ import { useAppEnv } from "./app-env";
 import { CalendarEventDetails, CalendarTaskMenu, pointAnchor, rectAnchor, type PopupAnchor } from "./calendar-menus";
 import { blockTextColor, CalendarSources, listColor, readCalendarHidden, storeCalendarHidden, useExternalCalendars, type CalendarHidden } from "./calendar-sources";
 import { FilterBar, type Field as FilterField } from "./filter-bar";
+import { keyForTaskPanel } from "./full-view";
 import { useTaskActions } from "./task-item";
 import { Select } from "./ui";
 
@@ -139,7 +140,7 @@ const HeldCalendar = memo(
 );
 
 export function CalendarScreen({ data, ctx, settings, onAdd }: { data: AppData; ctx: ViewContext; settings: ProfileSettings; onAdd: (slot: QuickAddSlot) => void }) {
-  const { openTask, select, store } = useAppEnv();
+  const { openTask, openTaskId, select, store } = useAppEnv();
   const [, navigate] = useRoute();
   const { run } = useTaskActions();
   const [view, setView] = useState<CalendarView>(readView);
@@ -259,8 +260,8 @@ export function CalendarScreen({ data, ctx, settings, onAdd }: { data: AppData; 
   };
 
   // Pełny ekran: kalendarz z panelem przykrywa aplikację (warstwa `fixed`), a przeglądarka — o ile pozwoli —
-  // przechodzi w tryb pełnoekranowy. Panel zadania jest poza warstwą, więc otwarcie zadania z niego wychodzi;
-  // szybkie dodawanie i menu bloków leżą nad warstwą.
+  // przechodzi w tryb pełnoekranowy. Panel zadania staje po prawej nad warstwą (globals.css), więc otwarcie
+  // zadania zostawia pełny ekran; szybkie dodawanie i menu bloków leżą nad warstwą.
   const [full, setFull] = useState(false);
   const enterFull = () => {
     setFull(true);
@@ -281,11 +282,12 @@ export function CalendarScreen({ data, ctx, settings, onAdd }: { data: AppData; 
       if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
     };
   }, []);
-  // Esc bez przeglądarkowego pełnego ekranu — poza polami i okienkami (menu bloku zatrzymuje swój Esc).
+  // Esc bez przeglądarkowego pełnego ekranu — poza polami i okienkami (menu bloku zatrzymuje swój Esc); przy
+  // otwartym panelu zadania zamyka panel.
   useEffect(() => {
     if (!full) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (e.key !== "Escape" || e.defaultPrevented || keyForTaskPanel()) return;
       const t = e.target;
       if (t instanceof HTMLElement && (t.isContentEditable || t.closest("input, textarea, select, [role=dialog], [role=menu]"))) return;
       e.preventDefault();
@@ -295,15 +297,14 @@ export function CalendarScreen({ data, ctx, settings, onAdd }: { data: AppData; 
     return () => window.removeEventListener("keydown", onKey);
   }, [full, exitFull]);
   const openFromCalendar = (id: string) => {
-    exitFull();
     select(id);
     openTask(id);
   };
 
-  // Inna szerokość panelu albo pełny ekran → FullCalendar przelicza kolumny.
+  // Inna szerokość panelu, panel zadania obok warstwy albo pełny ekran → FullCalendar przelicza kolumny.
   useEffect(() => {
     calendar.current?.getApi().updateSize();
-  }, [panelOpen, full]);
+  }, [panelOpen, full, openTaskId]);
 
   // Inna wysokość wiersza → u góry siatki zostaje ta sama godzina (gdy mieściła się cała doba — początek pracy).
   const scrollAfter = useRef<DurationInput | null>(null);

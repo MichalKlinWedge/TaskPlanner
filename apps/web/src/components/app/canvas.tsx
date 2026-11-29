@@ -75,6 +75,7 @@ import { useAppEnv } from "./app-env";
 import { CanvasArrangeButton } from "./canvas-arrange";
 import { CanvasExportButton } from "./canvas-export";
 import { CanvasHelpButton } from "./canvas-help";
+import { keyForTaskPanel } from "./full-view";
 import { personBadgeStyle } from "./people-badges";
 import { QuickAdd } from "./quick-add";
 import { TagColorPicker } from "./tag-chip";
@@ -686,11 +687,8 @@ export function CanvasView({ data, ctx, list }: { data: AppData; ctx: ViewContex
       if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
     };
   }, []);
-  // Panel zadania jest poza obszarem karteczek — otwarcie zadania wychodzi z pełnego ekranu.
-  const open = (id: string | null) => {
-    if (full) exitFull();
-    openTask(id);
-  };
+  // Panel zadania staje po prawej nad warstwą pełnego ekranu (globals.css) — otwarcie zadania go zostawia.
+  const open = (id: string | null) => openTask(id);
   // Stałe funkcje dla kart (`memo`): wołają najnowsze wersje obsługi.
   const cardHandlers = useRef({ down: startCardDrag, open, link: startLink, arrow: arrowDown });
   useLayoutEffect(() => {
@@ -728,7 +726,7 @@ export function CanvasView({ data, ctx, list }: { data: AppData; ctx: ViewContex
       else removeArrow(arrow);
       return;
     }
-    if (e.key === "Escape" && full && !adding && !editingGroup) {
+    if (e.key === "Escape" && full && !adding && !editingGroup && !keyForTaskPanel()) {
       e.preventDefault();
       return exitFull();
     }
