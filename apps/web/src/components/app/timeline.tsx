@@ -11,7 +11,7 @@
  * koniec→początek: przeciągnięcie z końca paska na początek drugiego — zapis dopiero po
  * `addDependencyOps` (blokada cyklu; SVAR cykle przyjmuje). Naruszenia: czerwone paski i strzałki
  * oraz lista z „Popraw”. „Ścieżka krytyczna” (core `criticalPath`, zapas w dniach roboczych z ustawień) barwi
- * zadania bez zapasu i ich zależności na pomarańczowo, ich całe wiersze daje na czerwonawym tle, dodaje kolumnę „Zapas” i podsumowanie projektów. Filtr „Projekty” ukrywa wybrane projekty (pamiętany w przeglądarce; nowy projekt
+ * zadania bez zapasu, ich zależności i paski ich zadań nadrzędnych na pomarańczowo, ich całe wiersze daje na czerwonawym tle, dodaje kolumnę „Zapas” i podsumowanie projektów. Filtr „Projekty” ukrywa wybrane projekty (pamiętany w przeglądarce; nowy projekt
  * jest widoczny), „Eksport XLSX” zapisuje widoczne wiersze osi (`timelineSheet` + `xlsxWorkbook`).
  * Pole nad osią dodaje zadania do wybranego projektu (składnia szybkiego dodawania jak na listach), a „+” w
  * wierszu siatki — podzadanie zadania albo zadanie do tego projektu (rozwija zwinięty wiersz).
@@ -370,7 +370,9 @@ function ProjectFilter({ projects, hidden, onChange }: { projects: readonly Filt
  * `relative z-[2]` jak domyślne `.wx-content` SVAR — inaczej absolutny `.wx-progress-wrapper` (pasek z postępem, np. zbiorczy) zasłania tytuł.
  */
 function Bar({ data }: { data: ITask }) {
-  const tone = data.violated ? "tp-gantt-violated" : data.critical ? "tp-gantt-critical" : "";
+  // Pasek zbiorczy na ścieżce barwią zmienne SVAR (`branchCss`) — tło treści zasłoniłoby jego postęp.
+  const onPath = data.critical || (data.criticalBranch && data.type !== "summary");
+  const tone = data.violated ? "tp-gantt-violated" : onPath ? "tp-gantt-critical" : "";
   return (
     <div
       className={`relative z-[2] h-full w-full truncate px-1 text-left text-[11px] leading-[inherit] ${tone} ${data.done ? "line-through opacity-70" : ""}`}
@@ -612,13 +614,23 @@ export function TimelineScreen({ data, ctx, active }: { data: AppData; ctx: View
   ];
   const exportSummary = () => `${plural(projects.length, ["projekt", "projekty", "projektów"])}, ${plural(model.rows.filter((r) => r.kind === "task").length, ["zadanie", "zadania", "zadań"])}, skala: ${SCALES[scale].label.toLowerCase()}`;
 
-  const { ganttTasks, barless } = useMemo(() => {
+  const { ganttTasks, barless, branch } = useMemo(() => {
     const kinds = new Map(model.rows.map((r) => [r.id, r.kind]));
     // Darmowy SVAR nie ma wierszy bez dat: zadanie bez terminu (z podzadaniami z terminem) i pusty
     // projekt dostają zakres potomków albo dzisiejszy dzień — bez przeciągania (`update-task` blokuje).
     // Wiersz bez żadnej daty (ani własnej, ani potomków) ma pasek ukryty (`barless`).
     const shown = timelineRowSpans(model.rows);
     const barless: string[] = [];
+    // Zadania nadrzędne zadań krytycznych (też bez własnego terminu — pasek zbiorczy) mają pasek w kolorze ścieżki,
+    // jak ich krytyczne podzadania; tło wiersza i zapas zostają ich własne.
+    const branch = new Set<string>();
+    if (showCritical) {
+      const byId = new Map(model.rows.map((r) => [r.id, r]));
+      for (const r of model.rows) {
+        if (!r.critical) continue;
+        for (let up = r.parentId ? byId.get(r.parentId) : undefined; up?.kind === "task" && !branch.has(up.id); up = up.parentId ? byId.get(up.parentId) : undefined) branch.add(up.id);
+      }
+    }
     const ganttTasks = model.rows.map((r): ITask => {
       const id = r.kind === "project" ? `${PROJECT}${r.id}` : r.id;
       const none = !shown.has(r.id);
@@ -635,11 +647,11 @@ export function TimelineScreen({ data, ctx, active }: { data: AppData; ctx: View
         open: !closed.has(id),
         violated: r.violated,
         done: r.done,
-        ...(showCritical ? { critical: r.critical, feeds: r.feeds, float: r.float } : {}),
+        ...(showCritical ? { critical: r.critical, feeds: r.feeds, float: r.float, criticalBranch: branch.has(r.id) } : {}),
         ...(none ? { barless: true } : {}),
       };
     });
-    return { ganttTasks, barless };
+    return { ganttTasks, barless, branch: [...branch] };
   }, [model.rows, closed, today, showCritical]);
 
   // Ścieżka krytyczna: czerwonawe tło całych wierszy krytycznych, jaśniejsze — zadań prowadzących do niej zależnościami
@@ -852,6 +864,7 @@ export function TimelineScreen({ data, ctx, active }: { data: AppData; ctx: View
   };
   const titleOf = (id: string) => data.tasks.find((t) => t.id === id)?.title ?? "?";
   const barlessCss = barless.length ? `${barless.map((id) => `.tp-timeline .wx-bar[data-id=":${id}"]`).join(",")}{display:none}` : "";
+  const branchCss = branch.length ? `${branch.map((id) => `.tp-timeline .wx-bar.wx-summary[data-id=":${id}"]`).join(",")}{--wx-gantt-summary-color:color-mix(in srgb, var(--critical) 55%, white);--wx-gantt-summary-fill-color:var(--critical);--wx-gantt-summary-font-color:#fff}` : "";
   const criticalCss = showCritical ? model.criticalLinks.map((id) => `.tp-timeline [data-link-id=":${id}"] .wx-line-draw{stroke:var(--critical);stroke-width:2px}`).join("") : "";
   const linkCss = model.violations.map((v) => `.tp-timeline [data-link-id=":${v.dependency.id}"] .wx-line-draw{stroke:var(--danger);stroke-width:2px}`).join("");
   // Pasek projektu w kolorze projektu z paska bocznego (postęp pełnym kolorem, reszta jaśniej); bez koloru —
@@ -989,7 +1002,7 @@ export function TimelineScreen({ data, ctx, active }: { data: AppData; ctx: View
           onMouseDownCapture={stopRowDrag}
           onTouchStartCapture={stopRowDrag}
         >
-          <style>{criticalCss + criticalRowCss + linkCss + projectCss + barlessCss}</style>
+          <style>{criticalCss + branchCss + criticalRowCss + linkCss + projectCss + barlessCss}</style>
           <AddRowContext.Provider value={addRow}>
             <Chart tasks={ganttTasks} links={ganttLinks} columns={columns} gridWidth={gridWidth} scale={scale} start={range.start} end={range.end} highlight={highlight} dark={dark} init={init} />
           </AddRowContext.Provider>
