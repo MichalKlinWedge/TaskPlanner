@@ -53,7 +53,7 @@ import {
   type ViewContext,
   type ViewTask,
 } from "@taskplanner/core";
-import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type SyntheticEvent } from "react";
 
 import { listEditable, type AppData } from "@/lib/app-data";
 import { useDependencies } from "@/lib/dependencies";
@@ -124,6 +124,11 @@ const shortDay = (d: unknown) => (d instanceof Date ? `${pad(d.getDate())}.${pad
 const tasksById = new WeakMap<readonly ViewTask[], Map<string, ViewTask>>();
 /** „+” w wierszu siatki (id wiersza osi): podzadanie zadania albo zadanie projektu. */
 const AddRowContext = createContext<((rowId: string) => void) | null>(null);
+/** Zatrzymuje początek przeciągania wiersza siatki SVAR (kolejność na osi wynika z dat, nie z ręcznego układu). */
+const stopRowDrag = (e: SyntheticEvent) => {
+  if ((e.target as Element).closest?.(".wx-table-container .wx-row[data-id]")) e.stopPropagation();
+};
+
 const rowTask = (tasks: readonly ViewTask[], id: string): ViewTask | undefined => {
   let byId = tasksById.get(tasks);
   if (!byId) tasksById.set(tasks, (byId = new Map(tasks.map((t) => [t.id, t]))));
@@ -630,20 +635,20 @@ export function TimelineScreen({ data, ctx, active }: { data: AppData; ctx: View
         open: !closed.has(id),
         violated: r.violated,
         done: r.done,
-        ...(showCritical ? { critical: r.critical, float: r.float } : {}),
+        ...(showCritical ? { critical: r.critical, feeds: r.feeds, float: r.float } : {}),
         ...(none ? { barless: true } : {}),
       };
     });
     return { ganttTasks, barless };
   }, [model.rows, closed, today, showCritical]);
 
-  // Ścieżka krytyczna: czerwonawe tło całych wierszy. W siatce — wiersz SVAR (`.wx-row[data-id]`); wykres nie ma
-  // elementów wierszy, więc pasy rysuje warstwa nad tłem `.wx-area` na wysokości widocznych wierszy (zwinięte gałęzie pominięte).
+  // Ścieżka krytyczna: czerwonawe tło całych wierszy krytycznych, jaśniejsze — zadań prowadzących do niej zależnościami
+  // (`feeds`). W siatce — wiersz SVAR (`.wx-row[data-id]`); wykres nie ma elementów wierszy, więc pasy rysuje warstwa
+  // nad tłem `.wx-area` na wysokości widocznych wierszy (zwinięte gałęzie pominięte).
   const criticalRowCss = useMemo(() => {
     if (!showCritical) return "";
     const hidden = new Set<string>();
-    const ids: string[] = [];
-    const tops: number[] = [];
+    const rows: { id: string; top: number; color: string }[] = [];
     let index = 0;
     for (const t of ganttTasks) {
       const id = String(t.id);
@@ -652,16 +657,12 @@ export function TimelineScreen({ data, ctx, active }: { data: AppData; ctx: View
         continue;
       }
       if (t.open === false) hidden.add(id);
-      if (t.critical) {
-        ids.push(id);
-        tops.push(index * ROW_HEIGHT);
-      }
+      if (t.critical || t.feeds) rows.push({ id, top: index * ROW_HEIGHT, color: t.critical ? "var(--critical-row)" : "var(--critical-feed-row)" });
       index++;
     }
-    if (!ids.length) return "";
-    const grid = `${ids.map((id) => `.tp-timeline .wx-row[data-id=":${id}"]:not(.wx-selected)`).join(",")}{background:var(--critical-row)}`;
-    const stripe = "linear-gradient(var(--critical-row),var(--critical-row))";
-    const chart = `.tp-timeline .wx-area::before{content:"";position:absolute;inset:0;pointer-events:none;background-repeat:no-repeat;background-size:100% ${ROW_HEIGHT}px;background-image:${tops.map(() => stripe).join(",")};background-position:${tops.map((y) => `0 ${y}px`).join(",")}}`;
+    if (!rows.length) return "";
+    const grid = rows.map((r) => `.tp-timeline .wx-row[data-id=":${r.id}"]:not(.wx-selected){background:${r.color}}`).join("");
+    const chart = `.tp-timeline .wx-area::before{content:"";position:absolute;inset:0;pointer-events:none;background-repeat:no-repeat;background-size:100% ${ROW_HEIGHT}px;background-image:${rows.map((r) => `linear-gradient(${r.color},${r.color})`).join(",")};background-position:${rows.map((r) => `0 ${r.top}px`).join(",")}}`;
     return grid + chart;
   }, [ganttTasks, showCritical]);
 
@@ -865,7 +866,7 @@ export function TimelineScreen({ data, ctx, active }: { data: AppData; ctx: View
     .join("");
 
   return (
-    <section className={`tp-timeline flex flex-col gap-2 ${full ? "@container fixed inset-0 z-[25] bg-[var(--background)] p-3 [--tp-pad:0px]" : ""}`} aria-label="Oś czasu" data-testid="timeline" data-full={full || undefined}>
+    <section className={`tp-timeline flex flex-col gap-2 ${full ? "@container fixed inset-0 z-[25] bg-[var(--background)] p-3 [--tp-pad:0px]" : "h-full"}`} aria-label="Oś czasu" data-testid="timeline" data-full={full || undefined}>
       <header className="tp-view-header flex flex-wrap items-center gap-2">
         <h1 className="mr-2 text-xl font-semibold">Oś czasu</h1>
         <div className="flex overflow-hidden rounded-md border border-[var(--line)] text-xs" role="group" aria-label="Skala">
@@ -980,7 +981,14 @@ export function TimelineScreen({ data, ctx, active }: { data: AppData; ctx: View
 
       {projects.length ? (
         // Wiersze i paski SVAR nie mają `data-task-id` — klik w nie (też w oko otwartego zadania) nie zamyka panelu zadania.
-        <div className={`overflow-hidden rounded-md border border-[var(--line)] ${full ? "min-h-0 flex-1" : "h-[calc(100vh-11rem)] min-h-80"}`} data-keep-task-panel>
+        // Kolejność wierszy wynika z dat (`timelineModel`), więc przeciąganie wiersza siatki jest wyłączone: `mousedown` /
+        // `touchstart` na wierszu nie dochodzi do SVAR (przeciąganie zaczyna nasłuch na `.wx-table`); klik działa dalej.
+        <div
+          className={`overflow-hidden rounded-md border border-[var(--line)] ${full ? "min-h-0 flex-1" : "min-h-80 flex-1"}`}
+          data-keep-task-panel
+          onMouseDownCapture={stopRowDrag}
+          onTouchStartCapture={stopRowDrag}
+        >
           <style>{criticalCss + criticalRowCss + linkCss + projectCss + barlessCss}</style>
           <AddRowContext.Provider value={addRow}>
             <Chart tasks={ganttTasks} links={ganttLinks} columns={columns} gridWidth={gridWidth} scale={scale} start={range.start} end={range.end} highlight={highlight} dark={dark} init={init} />

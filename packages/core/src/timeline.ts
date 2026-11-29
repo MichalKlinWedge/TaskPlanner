@@ -54,6 +54,11 @@ export interface TimelineRow {
   critical: boolean;
   /** Zapas w dniach (roboczych z `workdays`; otwarte zadanie z paskiem); `null` — ukończone, bez paska, projekt. */
   float: number | null;
+  /**
+   * Prowadzi do ścieżki krytycznej: otwarte zadanie spoza niej, od którego zależności (też pośrednio, przez inne
+   * zadania) dochodzą do zadania krytycznego — ma zapas, ale jest częścią łańcucha.
+   */
+  feeds: boolean;
 }
 
 /** Ścieżka krytyczna projektu: zadania w kolejności początku i koniec projektu, który wyznaczają. */
@@ -144,13 +149,26 @@ export function timelineModel(projects: readonly TimelineProject[], tasks: reado
   // Ścieżka krytyczna: otwarte zadania z paskiem; ukończone nie mogą się już spóźnić.
   const open = all.filter((t) => visible.has(t.id) && !isDone(t) && spans.get(t.id));
   const cp = criticalPath(open.map((t) => ({ ...t, group: t.listId })), linked, { workdays: options.workdays });
+  // Łańcuch do ścieżki: poprzednicy zadań krytycznych (wstecz po zależnościach), otwarci i widoczni, sami niekrytyczni.
+  const feeds = new Set<string>();
+  const openIds = new Set(open.map((t) => t.id));
+  const before = new Map<string, string[]>();
+  for (const d of linked) before.set(d.successorId, [...(before.get(d.successorId) ?? []), d.predecessorId]);
+  const queue = [...cp.tasks];
+  for (let id = queue.pop(); id !== undefined; id = queue.pop()) {
+    for (const p of before.get(id) ?? []) {
+      if (!openIds.has(p) || cp.tasks.has(p) || feeds.has(p)) continue;
+      feeds.add(p);
+      queue.push(p);
+    }
+  }
 
   const rows: TimelineRow[] = [];
   const walk = (t: TimelineTask, parentId: string, projectId: string) => {
     const kids = (children.get(t.id) ?? []).filter((c) => visible.has(c.id));
     const sub = children.get(t.id) ?? [];
     const progress = isDone(t) ? 100 : sub.length ? Math.round((sub.filter(isDone).length / sub.length) * 100) : 0;
-    rows.push({ id: t.id, kind: 'task', parentId, projectId, title: t.title, span: spans.get(t.id) ?? null, progress, done: isDone(t), violated: late.has(t.id), hasChildren: kids.length > 0, critical: cp.tasks.has(t.id), float: cp.float.get(t.id) ?? null });
+    rows.push({ id: t.id, kind: 'task', parentId, projectId, title: t.title, span: spans.get(t.id) ?? null, progress, done: isDone(t), violated: late.has(t.id), hasChildren: kids.length > 0, critical: cp.tasks.has(t.id), float: cp.float.get(t.id) ?? null, feeds: feeds.has(t.id) });
     for (const c of kids) walk(c, t.id, projectId);
   };
   for (const p of projects) {
@@ -169,6 +187,7 @@ export function timelineModel(projects: readonly TimelineProject[], tasks: reado
       hasChildren: top.length > 0,
       critical: false,
       float: null,
+      feeds: false,
     });
     for (const t of top) walk(t, p.id, p.id);
   }

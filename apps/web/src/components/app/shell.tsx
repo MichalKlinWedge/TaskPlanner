@@ -469,7 +469,8 @@ export function Shell({
     <>
       <FilterEmptyContext.Provider value={{ active: filterActive, clear: clearFilter }}>{body}</FilterEmptyContext.Provider>
       {timelineOpened ? (
-        <div hidden={route.view !== "timeline"}>
+        // Oś czasu wypełnia wysokość obszaru głównego (przewija się sam wykres, nie strona).
+        <div hidden={route.view !== "timeline"} className="h-full">
           <TimelineScreen data={data} ctx={ctx} active={route.view === "timeline"} />
         </div>
       ) : null}
@@ -652,7 +653,7 @@ export function Shell({
             </div>
           </aside>
           <main ref={mainRef} className="@container relative min-w-0 flex-1 overflow-y-auto lg:[&:has(~[data-task-panel=full])]:hidden">
-            <div className={route.view === "settings" ? "h-full" : `mx-auto w-full p-4 pb-20 [--tp-pad:1rem] sm:p-6 sm:[--tp-pad:1.5rem] ${wide ? "" : route.view === "today" || route.view === "home" ? (hasColumns && route.view === "today" ? "max-w-7xl" : "max-w-5xl") : hasColumns ? "max-w-6xl" : route.view === "manage" ? "max-w-5xl" : "max-w-3xl"}`}>{content}</div>
+            <div className={route.view === "settings" ? "h-full" : `mx-auto w-full p-4 pb-20 [--tp-pad:1rem] sm:p-6 sm:[--tp-pad:1.5rem] ${route.view === "timeline" ? "h-full" : ""} ${wide ? "" : route.view === "today" || route.view === "home" ? (hasColumns && route.view === "today" ? "max-w-7xl" : "max-w-5xl") : hasColumns ? "max-w-6xl" : route.view === "manage" ? "max-w-5xl" : "max-w-3xl"}`}>{content}</div>
           </main>
           {openTaskId ? <TaskPanel key={openTaskId} taskId={openTaskId} /> : null}
         </div>

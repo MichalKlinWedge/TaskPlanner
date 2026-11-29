@@ -202,6 +202,8 @@ body {
   --critical: #ea580c;
   /* Tło całych wierszy ścieżki krytycznej (siatka i pasy na wykresie, `criticalRowCss` w timeline.tsx). */
   --critical-row: color-mix(in srgb, var(--danger) 11%, transparent);
+  /* Jaśniejsze: zadania z zapasem, od których zależności prowadzą do ścieżki krytycznej (`feeds`). */
+  --critical-feed-row: color-mix(in srgb, var(--danger) 5%, transparent);
 }
 .tp-timeline .tp-gantt-critical {
   background: var(--critical);

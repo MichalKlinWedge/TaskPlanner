@@ -154,3 +154,23 @@ test('ukończone przekreślone i ukrywane przełącznikiem „Ukończone”; śc
   await expect(gridRow).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   expect(await timeline.locator('.wx-area').first().evaluate((el) => getComputedStyle(el, '::before').backgroundImage)).toContain('linear-gradient');
 });
+
+test('wiersza siatki nie da się przeciągnąć — kolejność wynika z dat', async ({ page, server }) => {
+  await server.waitForTask(E2E_TIMELINE_TASK);
+  await openApp(page, '#/timeline');
+  const timeline = page.getByTestId('timeline');
+  const row = timeline.locator('.wx-row').filter({ hasText: E2E_TIMELINE_TASK }).first();
+  await expect(row).toBeVisible();
+  const order = () => timeline.locator('.wx-table-container .wx-row[data-id]').evaluateAll((all) => all.map((el) => el.getAttribute('data-id')));
+  const before = await order();
+
+  // Przeciągnięcie w dół o kilka wierszy: bez „ducha” wiersza SVAR, wiersz widoczny, kolejność ta sama.
+  const from = await center(row);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  for (let i = 1; i <= 10; i++) await page.mouse.move(from.x, from.y + i * 12);
+  await expect(timeline.locator('.wx-reorder-task')).toHaveCount(0);
+  await expect(row).toHaveCSS('visibility', 'visible');
+  await page.mouse.up();
+  expect(await order()).toEqual(before);
+});

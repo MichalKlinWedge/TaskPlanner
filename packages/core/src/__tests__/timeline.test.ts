@@ -370,3 +370,26 @@ describe('ukończone na osi', () => {
     expect(open.links).toEqual([]);
   });
 });
+
+describe('łańcuch do ścieżki krytycznej', () => {
+  it('poprzednicy zadań krytycznych z zapasem (też pośrednio) mają `feeds`; ukończeni, krytyczni i niepowiązani — nie', () => {
+    // a → b (4 dni przerwy) → c (krytyczne, wyznacza koniec); x → a; y niepowiązane; z ukończone → c.
+    const tasks = [
+      task('x', '2026-11-16', '2026-11-17'),
+      task('a', '2026-11-18', '2026-11-19'),
+      task('b', '2026-11-20', '2026-11-20'),
+      task('c', '2026-11-25', '2026-11-30'),
+      task('y', '2026-11-18', '2026-11-19'),
+      task('z', '2026-11-18', '2026-11-19', { status: 'done' }),
+    ];
+    const model = timelineModel([{ id: 'p1', name: 'Remont', startDate: null, endDate: null }], tasks, [dep('x', 'a'), dep('a', 'b'), dep('b', 'c'), dep('z', 'c')]);
+    const row = (id: string) => model.rows.find((r) => r.id === id)!;
+    expect(row('c')).toMatchObject({ critical: true, feeds: false });
+    expect(row('b')).toMatchObject({ critical: false, feeds: true, float: 4 });
+    expect(row('a')).toMatchObject({ critical: false, feeds: true });
+    expect(row('x')).toMatchObject({ critical: false, feeds: true });
+    expect(row('y')).toMatchObject({ feeds: false });
+    expect(row('z')).toMatchObject({ critical: false, feeds: false });
+    expect(row('p1')).toMatchObject({ feeds: false });
+  });
+});
