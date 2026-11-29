@@ -5,8 +5,8 @@
  * podzadania, paski od `start_date` do `due_date`, postęp, linia „dziś”, skale dzień / tydzień /
  * miesiąc. Przesunięcie i rozciągnięcie paska zapisuje daty (`timelineChangeOps`, z „Przesuń zależne”
  * albo „Tylko to zadanie”), pasek projektu przesuwa cały projekt (`shiftProjectOps`). Klik w wiersz
- * albo pasek zadania otwiera panel zadania (oko w wierszu — podgląd), a projektu — listę projektu; kolumna
- * „Status” pokazuje status zadania. Zależność
+ * albo pasek zadania otwiera panel zadania (oko w wierszu — podgląd), a projektu — listę projektu; kółko przy
+ * tytule (jak na liście) pokazuje i zmienia ukończenie. Zależność
  * koniec→początek: przeciągnięcie z końca paska na początek drugiego — zapis dopiero po
  * `addDependencyOps` (blokada cyklu; SVAR cykle przyjmuje). Naruszenia: czerwone paski i strzałki
  * oraz lista z „Popraw”. „Ścieżka krytyczna” (core `criticalPath`, zapas w dniach roboczych z ustawień) barwi
@@ -30,6 +30,7 @@ import {
   daysBetween,
   dependencyErrorText,
   dayMonth,
+  isOpen,
   plural,
   projectFilterLabel,
   READONLY_LIST_NOTE,
@@ -47,7 +48,6 @@ import {
   type LocalDate,
   type ProfileSettings,
   type Span,
-  type TaskStatus,
   type TimelineModel,
   type ViewContext,
   type ViewTask,
@@ -65,7 +65,7 @@ import { Check, Popover } from "./filter-bar";
 import { keyForTaskPanel } from "./full-view";
 import { PeopleBadges } from "./people-badges";
 import { QuickAdd } from "./quick-add";
-import { useTaskActions } from "./task-item";
+import { DoneCircle, useTaskActions } from "./task-item";
 import { EyeIcon } from "./ui";
 
 type Scale = "day" | "week" | "month";
@@ -126,12 +126,14 @@ const rowTask = (tasks: readonly ViewTask[], id: string): ViewTask | undefined =
   return byId.get(id);
 };
 /**
- * Tytuł w siatce + znaczki osób (odpowiedzialny, uczestnicy) jak na liście; projekt — sam tytuł. Oko otwiera podgląd
- * zadania (jak na liście), „+” na edytowalnej liście dodaje podzadanie.
+ * Tytuł w siatce jak wiersz listy: kółko ukończenia w kolorze priorytetu (odhacza; „w trakcie” / „oczekuje” obok
+ * tytułu), znaczki osób (odpowiedzialny, uczestnicy); projekt — sam tytuł. „+” na edytowalnej liście dodaje
+ * podzadanie, oko otwiera podgląd zadania (jak na liście).
  */
 function TitleCell({ row: cellRow }: { row: object }) {
   const row = cellRow as { id?: unknown; text?: unknown };
   const { data, openTask, openTaskId, openTaskMode, select } = useAppEnv();
+  const { toggle } = useTaskActions();
   const onAdd = useContext(AddRowContext);
   const id = String(row.id);
   const task = rowTask(data.tasks, id);
@@ -140,12 +142,36 @@ function TitleCell({ row: cellRow }: { row: object }) {
   const canAdd = !!onAdd && (project ? listEditable(data, id.slice(PROJECT.length)) : !!task && task.kind === "task" && listEditable(data, task.listId) && canAddSubtask(data.tasks, task.id));
   return (
     <span className="flex min-w-0 items-center gap-1.5">
-      <span className="truncate">{title}</span>
+      {task ? (
+        // Kliknięcie nie dochodzi do siatki SVAR (zaznaczenie wiersza otwiera panel).
+        <span className="flex shrink-0" title={`Status: ${TASK_STATUS[task.status]}`} data-status={task.status} onMouseDown={(e) => e.stopPropagation()}>
+          <DoneCircle task={task} closed={!isOpen(task)} readOnly={!listEditable(data, task.listId)} onToggle={() => void toggle(task)} />
+        </span>
+      ) : null}
+      <span className={`truncate ${task && !isOpen(task) ? "text-[var(--muted)] line-through" : ""}`}>{title}</span>
+      {task?.status === "in_progress" || task?.status === "waiting" ? <span className="shrink-0 text-xs text-[var(--muted)]">{task.status === "in_progress" ? "w trakcie" : "oczekuje"}</span> : null}
       {task ? <PeopleBadges task={task} /> : null}
+      {canAdd ? (
+        <button
+          type="button"
+          className="tp-timeline-add ml-auto shrink-0 rounded px-1 text-base leading-5 font-semibold text-[var(--accent)] hover:bg-[var(--hover)]"
+          aria-label={project ? `Dodaj zadanie do „${title}”` : `Dodaj podzadanie do „${title}”`}
+          title={project ? "Dodaj zadanie do projektu" : "Dodaj podzadanie"}
+          data-testid="timeline-add-row"
+          // Kliknięcie nie dochodzi do siatki SVAR (zaznaczenie wiersza = otwarcie panelu albo listy projektu).
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            onAdd(id);
+          }}
+        >
+          +
+        </button>
+      ) : null}
       {task ? (
         <button
           type="button"
-          className="tp-timeline-eye ml-auto flex h-5 shrink-0 items-center rounded px-1 text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--accent)] aria-pressed:text-[var(--accent)]"
+          className={`tp-timeline-eye ${canAdd ? "" : "ml-auto"} flex h-5 shrink-0 items-center rounded px-1 text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--accent)] aria-pressed:text-[var(--accent)]`}
           aria-label={`Podgląd zadania „${title}”`}
           title="Podgląd zadania"
           aria-pressed={openTaskId === task.id && openTaskMode === "preview"}
@@ -161,43 +187,6 @@ function TitleCell({ row: cellRow }: { row: object }) {
           <EyeIcon />
         </button>
       ) : null}
-      {canAdd ? (
-        <button
-          type="button"
-          className={`tp-timeline-add ${task ? "" : "ml-auto"} shrink-0 rounded px-1 text-base leading-5 font-semibold text-[var(--accent)] hover:bg-[var(--hover)]`}
-          aria-label={project ? `Dodaj zadanie do „${title}”` : `Dodaj podzadanie do „${title}”`}
-          title={project ? "Dodaj zadanie do projektu" : "Dodaj podzadanie"}
-          data-testid="timeline-add-row"
-          // Kliknięcie nie dochodzi do siatki SVAR (zaznaczenie wiersza = otwarcie panelu albo listy projektu).
-          onMouseDown={(e) => e.stopPropagation()}
-          onClick={(e) => {
-            e.stopPropagation();
-            onAdd(id);
-          }}
-        >
-          +
-        </button>
-      ) : null}
-    </span>
-  );
-}
-
-const STATUS_TONE: Record<TaskStatus, string> = {
-  todo: "text-[var(--muted)]",
-  in_progress: "text-sky-700 dark:text-sky-300",
-  waiting: "text-amber-700 dark:text-amber-300",
-  done: "text-emerald-700 dark:text-emerald-300",
-  cancelled: "text-[var(--muted)] line-through",
-};
-const STATUS_MARK: Record<TaskStatus, string> = { todo: "○", in_progress: "◐", waiting: "⏸", done: "✓", cancelled: "✕" };
-/** Status zadania (`TASK_STATUS`) w siatce; projekt — „—”. */
-function StatusCell({ row: cellRow }: { row: object }) {
-  const { data } = useAppEnv();
-  const task = rowTask(data.tasks, String((cellRow as { id?: unknown }).id));
-  if (!task) return <span className="text-[var(--muted)]">—</span>;
-  return (
-    <span className={`truncate text-xs ${STATUS_TONE[task.status]}`} title={TASK_STATUS[task.status]} data-status={task.status}>
-      <span aria-hidden>{STATUS_MARK[task.status]}</span> {TASK_STATUS[task.status]}
     </span>
   );
 }
@@ -207,9 +196,7 @@ function StatusCell({ row: cellRow }: { row: object }) {
 // siatka / oś SVAR, więc na końcu jest wąska pusta kolumna `pad` — dzięki niej każdą kolumnę z danymi da się poszerzyć.
 const PAD_COLUMN: IColumnConfig = { id: "pad", header: "", width: 12, sort: false, template: () => "" };
 const DATA_COLUMNS: IColumnConfig[] = [
-  { id: "text", header: "Zadanie", flexgrow: 1, width: 200, sort: false, resize: true, cell: TitleCell },
-  { id: "status", header: "Status", width: 124, sort: false, resize: true, cell: StatusCell },
-  { id: "start", header: "Początek", width: 78, align: "center", sort: false, resize: true, template: (v: unknown, row: object) => ("barless" in row ? "—" : shortDay(v)) },
+  { id: "text", header: "Zadanie", flexgrow: 1, width: 200, sort: false, resize: true, cell: TitleCell },  { id: "start", header: "Początek", width: 78, align: "center", sort: false, resize: true, template: (v: unknown, row: object) => ("barless" in row ? "—" : shortDay(v)) },
   { id: "duration", header: "Dni", width: 56, align: "center", sort: false, resize: true, template: (v: unknown, row: object) => ("barless" in row ? "—" : String(v ?? "")) },
 ];
 const COLUMNS: IColumnConfig[] = [...DATA_COLUMNS, PAD_COLUMN];

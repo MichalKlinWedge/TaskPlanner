@@ -91,8 +91,8 @@ test('„⛶ Pełny ekran” przykrywa aplikację osią; Esc i przycisk z niego 
   await expect.poll(async () => (await timeline.boundingBox())!.width + (await panel.boundingBox())!.width).toBe(size.width);
   expect(await page.evaluate((y) => !!document.elementFromPoint(window.innerWidth - 20, y)?.closest('[data-task-panel]'), size.height / 2)).toBe(true);
 
-  // Status w siatce, oko przełącza panel w podgląd.
-  await expect(row.locator('[data-status]')).toBeVisible();
+  // Kółko ukończenia jak na liście (status w dymku), oko przełącza panel w podgląd.
+  await expect(row.locator('[data-status="todo"]').getByRole('checkbox', { name: `Ukończ „${E2E_TIMELINE_TASK}”` })).toHaveAttribute('aria-checked', 'false');
   await row.getByTestId('timeline-preview').click();
   await expect(page.getByTestId('task-mode-switch')).toContainText('Edytuj');
   await expect(row.getByTestId('timeline-preview')).toHaveAttribute('aria-pressed', 'true');
