@@ -11,7 +11,7 @@
  * koniec→początek: przeciągnięcie z końca paska na początek drugiego — zapis dopiero po
  * `addDependencyOps` (blokada cyklu; SVAR cykle przyjmuje). Naruszenia: czerwone paski i strzałki
  * oraz lista z „Popraw”. „Ścieżka krytyczna” (core `criticalPath`, zapas w dniach roboczych z ustawień) barwi
- * zadania bez zapasu, ich zależności i paski ich zadań nadrzędnych na pomarańczowo, ich całe wiersze daje na czerwonawym tle, dodaje kolumnę „Zapas” i podsumowanie projektów. Filtr „Projekty” ukrywa wybrane projekty (pamiętany w przeglądarce; nowy projekt
+ * zadania bez zapasu, ich zależności i paski ich zadań nadrzędnych na pomarańczowo (zadania z zapasem prowadzące do nich — jaśniej), ich całe wiersze daje na czerwonawym tle, dodaje kolumnę „Zapas” i podsumowanie projektów. Filtr „Projekty” ukrywa wybrane projekty (pamiętany w przeglądarce; nowy projekt
  * jest widoczny), „Eksport XLSX” zapisuje widoczne wiersze osi (`timelineSheet` + `xlsxWorkbook`).
  * Pole nad osią dodaje zadania do wybranego projektu (składnia szybkiego dodawania jak na listach), a „+” w
  * wierszu siatki — podzadanie zadania albo zadanie do tego projektu (rozwija zwinięty wiersz).
@@ -372,7 +372,8 @@ function ProjectFilter({ projects, hidden, onChange }: { projects: readonly Filt
 function Bar({ data }: { data: ITask }) {
   // Pasek zbiorczy na ścieżce barwią zmienne SVAR (`branchCss`) — tło treści zasłoniłoby jego postęp.
   const onPath = data.critical || (data.criticalBranch && data.type !== "summary");
-  const tone = data.violated ? "tp-gantt-violated" : onPath ? "tp-gantt-critical" : "";
+  // Zadanie z zapasem w łańcuchu do ścieżki (`feeds`) — jaśniejszy odcień, jak jaśniejsze tło jego wiersza.
+  const tone = data.violated ? "tp-gantt-violated" : onPath ? "tp-gantt-critical" : data.feeds ? "tp-gantt-critical-feed" : "";
   return (
     <div
       className={`relative z-[2] h-full w-full truncate px-1 text-left text-[11px] leading-[inherit] ${tone} ${data.done ? "line-through opacity-70" : ""}`}

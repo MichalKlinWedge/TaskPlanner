@@ -209,6 +209,11 @@ body {
   background: var(--critical);
   color: #fff;
 }
+/* Zadanie z zapasem, od którego zależności prowadzą do ścieżki (`feeds`) — jaśniej, jak pasek zbiorczy na ścieżce. */
+.tp-timeline .tp-gantt-critical-feed {
+  background: color-mix(in srgb, var(--critical) 55%, white);
+  color: #fff;
+}
 /* Dziś: kolumna z czerwoną linią po lewej (dzień) albo lekko podświetlony tydzień / miesiąc. */
 .tp-timeline .tp-gantt-today {
   background: color-mix(in srgb, var(--danger) 10%, transparent);
