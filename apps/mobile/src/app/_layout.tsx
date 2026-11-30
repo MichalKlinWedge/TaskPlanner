@@ -12,6 +12,7 @@ import { TaskActionsProvider, useTaskActions } from '@/components/actions';
 import { NotificationToasts, openNotificationRoute } from '@/components/notifications';
 import { PickerHost } from '@/components/pickers';
 import { ReminderPopup } from '@/components/reminder-popup';
+import { StackQuickAdd } from '@/components/task-list';
 import { Button, usePalette } from '@/components/ui';
 
 import { handleAlarmActions } from '@/lib/alarm-actions';
@@ -281,7 +282,8 @@ export default function RootLayout() {
           <InviteLink />
           {/* Systemowy pasek nawigacji: domyślnie schowany (przesunięcie od dolnej krawędzi pokazuje go na chwilę), w „Profilu” można go zostawić widocznym. */}
           <NavigationBar hidden={navBarHidden} />
-          <Stack screenOptions={{ headerStyle: { backgroundColor: p.card }, headerTintColor: p.fg, contentStyle: { backgroundColor: p.bg } }}>
+          {/* `headerRight`: „+” szybkiego dodawania na ekranach list (`StackQuickAdd` — pusty, gdy ekran nie zgłosił celu). */}
+          <Stack screenOptions={{ headerStyle: { backgroundColor: p.card }, headerTintColor: p.fg, contentStyle: { backgroundColor: p.bg }, headerRight: () => <StackQuickAdd /> }}>
             <Stack.Screen name="(tabs)" options={{ headerShown: false, title: 'Task Planner' }} />
             <Stack.Screen name="task/[id]" options={{ title: 'Zadanie' }} />
             <Stack.Screen name="focus" options={{ title: 'Skupienie' }} />

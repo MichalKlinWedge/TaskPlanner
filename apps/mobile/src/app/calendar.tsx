@@ -72,7 +72,7 @@ import { DayTimeline, MIN_BLOCK } from '@/components/day-timeline';
 import { FilterBar, type FilterField } from '@/components/filter-bar';
 import { WorkspaceSwitcher } from '@/components/header';
 import { pickAmount, pickDate, pickMany, pickOption, pickTime, Sheet, type Option } from '@/components/pickers';
-import { Fab, openQuickAdd } from '@/components/task-list';
+import { openQuickAdd, QuickAddHeaderButton } from '@/components/task-list';
 import { Chip, usePalette } from '@/components/ui';
 import { listEditable, useView, type AppData } from '@/lib/app-data';
 import { useCalendarHidden, useExternalCalendars, type CalendarHidden } from '@/lib/calendar-sources';
@@ -186,6 +186,7 @@ export default function CalendarScreen() {
           title: 'Kalendarz',
           headerRight: () => (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+              <QuickAddHeaderButton label={`Dodaj zadanie: ${dayLabel(addDate)}`} onPress={() => openQuickAdd({ dueDate: addDate })} />
               <WorkspaceSwitcher />
               <Pressable accessibilityRole="button" accessibilityLabel="Kalendarze telefonu" hitSlop={10} onPress={() => void chooseCalendars()}>
                 <Text style={{ color: p.accent, fontSize: 14 }}>📱 {deviceIds.length || ''}</Text>
@@ -235,7 +236,6 @@ export default function CalendarScreen() {
       ) : (
         <MonthView hiddenCalendars={hidden.calendars} data={data} date={date} today={today} workspaceId={workspaceId} onSelect={setDate} onDay={openDay} bottom={insets.bottom} />
       )}
-      <Fab label={`Dodaj zadanie: ${dayLabel(addDate)}`} bottom={insets.bottom + 16} onPress={() => openQuickAdd({ dueDate: addDate })} />
     </View>
   );
 }

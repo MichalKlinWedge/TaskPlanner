@@ -1,6 +1,6 @@
 /**
  * Ekran listy zadań: sekcje (Zaległe / Dziś / dni / grupy) na `SectionList` (wirtualizacja przy
- * tysiącach zadań), przycisk „+” szybkiego dodawania i pasek operacji na zaznaczonych (przy jednym
+ * tysiącach zadań), cel przycisku „+” szybkiego dodawania w nagłówku (`useQuickAddTarget`) i pasek operacji na zaznaczonych (przy jednym
  * zaznaczonym zadaniu także „+ Podzadanie” — jak „+” przy wierszu na webie).
  * Otwarcie: najpierw ekran z pierwszymi wierszami bez gestów (`initialNumToRender`, `RowsInteractive`),
  * reszta wierszy i gesty przesunięcia w pierwszej wolnej chwili po narysowaniu.
@@ -9,7 +9,7 @@
  */
 import { canAddSubtask, keepShownSelection, nudgeTaskOps, type TaskNudge } from '@taskplanner/core';
 import { router, useFocusEffect, type Href } from 'expo-router';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
 import { BackHandler, Pressable, SectionList, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Animated, { useAnimatedScrollHandler, useSharedValue } from 'react-native-reanimated';
 
@@ -52,6 +52,9 @@ export function TaskSections({ sections, header, empty, quickAdd, reorder }: { s
   // webie), ale zadania, które zniknęły z widoku (przeniesione, ukończone tam, gdzie ukończonych nie widać), wypadają.
   const { selected, setSelected } = useTaskActions();
   useFocusEffect(useCallback(() => () => setSelected([]), [setSelected]));
+  // „+” w nagłówku dodaje tam, gdzie ten ekran (lista, „Dziś” z dzisiejszym terminem, tag…); `null` — bez „+”.
+  const target = quickAdd === null ? 'null' : JSON.stringify(quickAdd ?? {});
+  useFocusEffect(useCallback(() => focusQuickAddTarget(JSON.parse(target) as QuickAddParams | null), [target]));
   const shown = useMemo(() => new Set(sections.flatMap((s) => s.data.map((row) => row.task.id))), [sections]);
   const shownBefore = useRef(shown);
   useEffect(() => {
@@ -137,7 +140,7 @@ export function TaskSections({ sections, header, empty, quickAdd, reorder }: { s
           </WideList.Provider>
         </RowsInteractive.Provider>
       </RowsSelectable.Provider>
-      <BottomBar quickAdd={quickAdd} reorder={reorder} />
+      <BottomBar reorder={reorder} />
     </View>
   );
 }
@@ -159,13 +162,53 @@ export interface QuickAddParams {
 export const openQuickAdd = (params: QuickAddParams = {}) =>
   router.push({ pathname: '/quick-add', params: Object.fromEntries(Object.entries(params).filter(([, v]) => v)) } as Href);
 
-/** „+” albo — przy zaznaczonych — pasek operacji grupowych. */
-export function BottomBar({ quickAdd, reorder }: { quickAdd?: QuickAddParams | null; reorder?: readonly string[] }) {
+/** Cel „+” w nagłówku zgłoszony przez ekran z fokusem (`null` — tu nie można dodawać); brak wpisu — żaden ekran listy nie ma fokusu. */
+let quickAddTarget: { params: QuickAddParams | null } | undefined;
+const quickAddListeners = new Set<() => void>();
+const setQuickAddTarget = (next: typeof quickAddTarget) => {
+  quickAddTarget = next;
+  for (const listener of quickAddListeners) listener();
+};
+const subscribeQuickAdd = (listener: () => void) => {
+  quickAddListeners.add(listener);
+  return () => void quickAddListeners.delete(listener);
+};
+
+/** Dla `useFocusEffect`: zgłasza cel i zwraca sprzątanie, które nie zdejmuje celu ekranu, który zdążył przejąć fokus. */
+function focusQuickAddTarget(params: QuickAddParams | null) {
+  const entry = { params };
+  setQuickAddTarget(entry);
+  return () => {
+    if (quickAddTarget === entry) setQuickAddTarget(undefined);
+  };
+}
+
+export const useQuickAddTarget = () => useSyncExternalStore(subscribeQuickAdd, () => quickAddTarget);
+
+/** „+” szybkiego dodawania w nagłówku ekranu (zamiast pływającego przycisku na dole). */
+export function QuickAddHeaderButton({ onPress, label = 'Dodaj zadanie' }: { onPress: () => void; label?: string }) {
+  const p = usePalette();
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} hitSlop={6} onPress={onPress} style={({ pressed }) => [styles.headerAdd, { backgroundColor: p.accent, opacity: pressed ? 0.8 : 1 }]}>
+      <Text style={[styles.headerAddText, { color: p.onAccent }]}>+</Text>
+    </Pressable>
+  );
+}
+
+/** „+” w nagłówku ekranu stosu (lista, tag, filtr, Zaległe, Bez terminu) — tylko gdy ekran listy zgłosił cel. */
+export function StackQuickAdd() {
+  const target = useQuickAddTarget();
+  if (!target?.params) return null;
+  const params = target.params;
+  return <QuickAddHeaderButton onPress={() => openQuickAdd(params)} />;
+}
+
+/** Przy zaznaczonych — pasek operacji grupowych. */
+export function BottomBar({ reorder }: { reorder?: readonly string[] }) {
   const actions = useTaskActions();
   const { selected } = actions;
   if (selected.size) return <BulkBar reorder={reorder} />;
-  if (quickAdd === null) return null;
-  return <Fab onPress={() => openQuickAdd(quickAdd)} />;
+  return null;
 }
 
 /** `bottom` — odstęp od dołu (ekran bez zakładek: + dolny inset systemu). */
@@ -302,6 +345,8 @@ const styles = StyleSheet.create({
   empty: { textAlign: 'center', paddingVertical: 40, fontSize: 15 },
   fab: { position: 'absolute', right: 18, width: 58, height: 58, borderRadius: 29, alignItems: 'center', justifyContent: 'center', elevation: 5 },
   fabText: { color: '#fff', fontSize: 32, lineHeight: 34, fontWeight: '400' },
+  headerAdd: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  headerAddText: { fontSize: 24, lineHeight: 26, fontWeight: '400' },
   bars: { position: 'absolute', left: 10, right: 10, bottom: 12, gap: 8 },
   bulk: { flexDirection: 'row', alignItems: 'center', borderWidth: StyleSheet.hairlineWidth, borderRadius: 16, paddingHorizontal: 6, elevation: 6 },
   bulkCount: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 12 },

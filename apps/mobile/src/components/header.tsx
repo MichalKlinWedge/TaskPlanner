@@ -1,5 +1,5 @@
 /**
- * Nagłówek zakładek: przełącznik przestrzeni (M2, „Wszystkie” albo jedna), wyszukiwarka i zębatka ustawień
+ * Nagłówek zakładek: „+” szybkiego dodawania, przełącznik przestrzeni (M2, „Wszystkie” albo jedna), wyszukiwarka i zębatka ustawień
  * z kropką stanu synchronizacji w rogu (zielona / kółko w trakcie / czerwona po błędzie / szara offline),
  * obok niej ikona dostępnej aktualizacji aplikacji (dotknięcie = Ustawienia → „Aktualizacje”) i dzwonek powiadomień.
  */
@@ -8,7 +8,7 @@ import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { setCurrentWorkspace, useAppData, useWorkspace, type Workspace } from '@/lib/app-data';
+import { setCurrentWorkspace, targetInbox, useAppData, useWorkspace, type Workspace } from '@/lib/app-data';
 import { useAppUpdate } from '@/lib/app-update';
 import { sessionUser } from '@/lib/config';
 import { isTicking, useFocusData } from '@/lib/focus';
@@ -16,6 +16,7 @@ import { useSyncStatus } from '@/lib/local-query';
 
 import { NotificationBell } from './notifications';
 import { pickOption } from './pickers';
+import { openQuickAdd, QuickAddHeaderButton, useQuickAddTarget } from './task-list';
 import { usePalette } from './ui';
 
 /** Nazwa przestrzeni z dopiskiem roli w cudzej przestrzeni — jak przełącznik na webie. */
@@ -112,8 +113,13 @@ export function FocusChip() {
 
 export function HeaderRight() {
   const p = usePalette();
+  const data = useAppData();
+  const workspaceId = useWorkspace(data);
+  // Cel z ekranu listy z fokusem; Start i Przeglądaj — Inbox bieżącej przestrzeni (jak „Szybkie dodawanie” w wyszukiwarce).
+  const target = useQuickAddTarget();
   return (
     <View style={styles.right}>
+      {target?.params === null ? null : <QuickAddHeaderButton onPress={() => openQuickAdd(target?.params ?? { listId: targetInbox(data, workspaceId)?.id })} />}
       <FocusChip />
       <WorkspaceSwitcher />
       <Pressable accessibilityRole="button" accessibilityLabel="Szukaj" hitSlop={4} onPress={() => router.push('/search')} style={styles.icon}>
