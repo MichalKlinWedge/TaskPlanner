@@ -7,6 +7,7 @@
 import { applyFilter, assignSelfOps, BOARD_BY, bulkTaskOps, dayLabel, sharedText, habitsForDay, isEmptyFilter, isOpen, keepShownSelection, listShareBadge, plural, pluginRequestOps, selectInbox, selectToday, selectUndated, SORT_BY, tagsForWorkspace, VIEW_SECTION, type BoardBy, type BulkAction, type FilterQuery, type ListShareBadge, type LocalDate, type ProfileSettings, type QuickAddSlot, type SortBy, type SortDir, type ViewContext, type WebClip } from "@taskplanner/core";
 import type { TabStore } from "@taskplanner/sync";
 import dynamic from "next/dynamic";
+import { createPortal } from "react-dom";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { useAdhocFilter } from "@/lib/adhoc-filters";
@@ -138,6 +139,7 @@ export function Shell({
   const [shared, setShared] = useState(() => (typeof window !== "undefined" ? (sharedClip(pendingClip()) ?? readShare(new URLSearchParams(window.location.search))) : null));
   // Skrót „Szybkie dodawanie” z ikony aplikacji: `/?quick=1`.
   const [quickOpen, setQuickOpen] = useState(() => typeof window !== "undefined" && (new URLSearchParams(window.location.search).has("quick") || shared !== null));
+  const headerSlot = useSyncExternalStore(noSubscribe, headerActions, noHeaderActions);
   // Puste miejsce kliknięte w kalendarzu: okno dodaje na ten dzień i godzinę.
   const [quickSlot, setQuickSlot] = useState<QuickAddSlot | null>(null);
   const openQuickAt = (slot: QuickAddSlot) => {
@@ -508,7 +510,7 @@ export function Shell({
     { route: { view: "trash" }, icon: "🗑️", label: "Kosz" },
   ];
   const rail = collapsed && !peek;
-  const openQuickFromSidebar = () => {
+  const openQuickFromHeader = () => {
     setPeek(false);
     setQuickOpen(true);
   };
@@ -537,6 +539,23 @@ export function Shell({
           openShortcuts={() => setShortcutsOpen(true)}
           toggleSidebar={() => setCollapsed(!collapsed)}
         />
+        {headerSlot && route.view !== "focus"
+          ? createPortal(
+              <button
+                type="button"
+                onClick={openQuickFromHeader}
+                title="Szybkie dodawanie (Q, Ctrl+Spacja)"
+                aria-label="Dodaj zadanie"
+                className="flex shrink-0 items-center gap-1.5 rounded-md bg-[var(--accent)] px-2.5 py-1 text-sm font-medium text-white outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2"
+                data-testid="header-quick-add"
+              >
+                <span aria-hidden>+</span>
+                <span className="hidden sm:inline">Dodaj zadanie</span>
+                <kbd className="hidden rounded bg-white/20 px-1.5 text-xs font-normal md:inline">Q</kbd>
+              </button>,
+              headerSlot,
+            )
+          : null}
         <div className="relative flex min-h-0 flex-1">
           {route.view === "focus" ? null : (
           <button
@@ -568,15 +587,6 @@ export function Shell({
                   »
                 </button>
                 <FocusIndicator navigate={navigate} compact />
-                <button
-                  type="button"
-                  onClick={openQuickFromSidebar}
-                  title="Dodaj zadanie (Q, Ctrl+Spacja)"
-                  aria-label="Dodaj zadanie"
-                  className="mb-2 flex h-9 w-10 items-center justify-center rounded-md bg-[var(--accent)] text-lg font-medium text-white hover:opacity-90"
-                >
-                  +
-                </button>
                 {mainNav.map((n) => (
                   <NavItem key={routeHash(n.route)} {...n} current={route} navigate={navigate} compact />
                 ))}
@@ -614,15 +624,6 @@ export function Shell({
             </div>
             <FocusIndicator navigate={navigate} />
             <ReviewNudge settings={settings} navigate={navigate} />
-            <button
-              type="button"
-              onClick={openQuickFromSidebar}
-              title="Szybkie dodawanie (Q, Ctrl+Spacja)"
-              className="mb-3 flex w-full items-center gap-2 rounded-md bg-[var(--accent)] px-3 py-1.5 font-medium text-white hover:opacity-90"
-            >
-              <span aria-hidden>+</span> Dodaj zadanie
-              <kbd className="ml-auto rounded bg-white/20 px-1.5 text-xs font-normal">Q</kbd>
-            </button>
             <nav className="flex flex-col gap-0.5">
               {mainNav.map((n) => (
                 <NavItem key={routeHash(n.route)} {...n} current={route} navigate={navigate} />
@@ -880,6 +881,12 @@ function WorkspaceLists({
 
 /** Tryb skupienia z zadaniem (zaznaczonym albo otwartym) albo bez. */
 const focusRoute = (taskId: string | null | undefined): Route => (taskId ? { view: "focus", id: taskId } : { view: "focus" });
+
+/** Miejsce w górnej belce (`AppHeader`), do którego `Shell` wstawia przycisk „+ Dodaj zadanie”. */
+export const HEADER_ACTIONS_ID = "tp-header-actions";
+const noSubscribe = () => () => undefined;
+const headerActions = () => document.getElementById(HEADER_ACTIONS_ID);
+const noHeaderActions = () => null;
 
 /** Parametry udostępnienia (manifest `share_target`, zakładka w „Ustawieniach”). */
 export const SHARE_PARAMS = ["share_title", "share_text", "share_url"] as const;

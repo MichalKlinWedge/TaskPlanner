@@ -15,7 +15,7 @@ import { NotificationBell } from "./notifications";
 import { ProfileForm, type ProfileValues } from "./profile-form";
 import { ScopeInvites } from "./sharing";
 import { SettingsScreen } from "./settings-screen";
-import { Shell } from "./shell";
+import { HEADER_ACTIONS_ID, Shell } from "./shell";
 import { Card, Notice, Splash } from "./ui";
 import { UpdateNotice, useAppUpdated } from "./version-card";
 import { WorkspacesScreen } from "./workspaces-screen";
@@ -289,6 +289,8 @@ function AppHeader({ store, userId, email, settingsLink }: { store: TabStore; us
             ) : null}
           </span>
         </button>
+        {/* Miejsce na „+ Dodaj zadanie” — wstawia je `Shell` (portal), bo to on trzyma okno szybkiego dodawania. */}
+        <span id={HEADER_ACTIONS_ID} className="contents" />
         <span className="flex-1" />
         {email ? <span className="hidden text-xs text-[var(--muted)] sm:inline">{email}</span> : null}
         {settingsLink ? <NotificationBell store={store} userId={userId} /> : null}
