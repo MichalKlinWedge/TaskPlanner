@@ -279,8 +279,9 @@ function AppHeader({ store, userId, email, settingsLink }: { store: TabStore; us
           data-testid="sync-now"
         >
           <span className="flex items-center gap-1.5 text-xs opacity-80" role="status" data-testid="sync-status">
-            <span className={`h-2 w-2 rounded-full ${dot} ${busy ? "animate-pulse" : ""}`} />
-            {label}
+            <span className={`h-2 w-2 shrink-0 rounded-full ${dot} ${busy ? "animate-pulse" : ""}`} />
+            {/* Stała szerokość — zmiana komunikatu nie przesuwa przycisków obok. */}
+            <span className="w-40 truncate text-left">{label}</span>
             {/* Powód błędu widoczny (nie tylko w podpowiedzi po najechaniu) — na wąskim ekranie dla czytnika ekranu. */}
             {online && status.error ? (
               <span className="sr-only max-w-72 truncate sm:not-sr-only" title={status.error}>

@@ -1,4 +1,5 @@
 [
+  {"version":"0.49.16.1","kind":"z","date":"2026-11-30","title":"Web: stała szerokość komunikatu synchronizacji w nagłówku — przycisk „Dodaj zadanie” już nie skacze"},
   {"version":"0.49.16.0","kind":"w","date":"2026-11-30","title":"Web: nowy ekran „Jutro” pod „Dziś”, „Zaległe” nad „Dziś” w panelu bocznym"},
   {"version":"0.49.15.0","kind":"w","date":"2026-11-30","title":"Web: linie w panelu bocznym przed „Tablicą” i przed przestrzeniami, mniejsze odstępy przy liniach"},
   {"version":"0.49.14.0","kind":"w","date":"2026-11-30","title":"Web: zębatka w nagłówku otwiera menu Ustawienia / Współpracownicy / Przestrzenie; te pozycje zniknęły z panelu bocznego"},
