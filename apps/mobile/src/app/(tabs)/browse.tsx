@@ -134,20 +134,22 @@ export default function BrowseScreen() {
         <Text style={{ color: p.muted, fontSize: 16 }}>⌕ Szukaj zadań, list, tagów…</Text>
       </Pressable>
       <View style={styles.shortcuts}>
-        <Shortcut label="Przestrzenie" href="/workspaces" />
         <Shortcut label="Kosz" href="/trash" />
-        <Shortcut label="Współpracownicy" href="/collaborators" />
         <Shortcut label="Ustawienia" href="/settings" />
       </View>
 
-      <Group title="Planowanie">
+      {/* Jak pasek boczny webu: widoki zadań, potem — od „Tablicy” — widoki planowania. */}
+      <Group title="Zadania">
         <Item title={VIEW_SECTION.overdue} hint="Po terminie, także dzisiejsze po godzinie" count={overdue} alert href="/overdue" />
         <Item title={VIEW_SECTION.noDate} hint="Otwarte zadania do zaplanowania, według list" count={undated} href="/undated" />
+      </Group>
+
+      <Group title="Planowanie">
+        <Item title="Tablica" hint="Kanban bieżącej przestrzeni" href="/board" />
         <Item title="Kalendarz" hint="Dzień z przeciąganiem bloków, tydzień, miesiąc" href="/calendar" />
+        <Item title="Oś czasu" hint="Projekty i zadania na osi dni, tygodni, miesięcy" href="/timeline" />
         <Item title="Cykliczne" hint="Nawyki i zadania z powtarzaniem" count={habits} href="/habits" />
         {data.settings.focus.enabled ? <Item title="Skupienie" hint="Pomodoro i stoper, czas pracy" href="/focus" /> : null}
-        <Item title="Tablica" hint="Kanban bieżącej przestrzeni" href="/board" />
-        <Item title="Oś czasu" hint="Projekty i zadania na osi dni, tygodni, miesięcy" href="/timeline" />
         <Item title="Przegląd dnia" hint="Zaległe i dzisiejsze — gesty na karcie" href="/review/daily" />
         <Item title="Przegląd tygodnia" hint="Inbox, projekty, oczekujące, tydzień, nawyki" href="/review/weekly" />
       </Group>
@@ -185,8 +187,6 @@ export default function BrowseScreen() {
       ) : null}
 
       <Group title="Więcej">
-        <Item title="Przestrzenie i listy" hint="Tworzenie, nazwy, kolory, kolejność, archiwum" href="/workspaces" />
-        <Item title="Współpracownicy" hint="Osoby do wskazania w zadaniach (tylko informacyjnie)" href="/collaborators" />
         <Item title="Kosz" hint="Usunięte w ostatnich 30 dniach" href="/trash" />
         <Item title="Ustawienia" hint="Konto i synchronizacja, profil, powiadomienia, przypomnienia" href="/settings" />
         {devTools ? <Item title="Narzędzia PoC" hint="Widżet, przypomnienia testowe, samosprawdzenie" href="/dev" /> : null}
@@ -196,7 +196,7 @@ export default function BrowseScreen() {
 }
 
 const styles = StyleSheet.create({
-  body: { padding: 12, gap: 12, paddingBottom: 40 },
+  body: { padding: 12, gap: 6, paddingBottom: 40 },
   search: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 12, padding: 12 },
   group: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 12, overflow: 'hidden' },
   groupTitle: { fontSize: 12, fontWeight: '700', textTransform: 'uppercase' },
