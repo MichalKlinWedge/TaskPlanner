@@ -122,8 +122,8 @@ export function BackgroundStatus() {
           {mode === 'alarm' ? (
             <>
               <Text style={{ color: p.muted, fontSize: 12 }}>
-                Alarm wybudza telefon, dzwoni do 2 minut i pokazuje tytuł, opis oraz „Zakończ”, „Edytuj” i „Czekaj” (kolejny alarm po wybranym czasie). Gdy używasz telefonu, Android pokazuje go jako plakietkę z tymi
-                samymi przyciskami. Przeglądy i skupienie zostają na belce.
+                Alarm wybudza telefon, dzwoni do 2 minut i pokazuje tytuł, opis oraz „Zakończ”, „Edytuj”, „Czekaj” (kolejny alarm po wybranym czasie) i „Odrzuć” (bez ukończenia i bez kolejnego alarmu). Gdy używasz telefonu, Android pokazuje go jako plakietkę z
+                przyciskami „Zakończ”, „Czekaj” i „Odrzuć”. Przeglądy i skupienie zostają na belce.
               </Text>
               <Text style={{ color: p.fg, fontSize: 15 }}>„Czekaj” przypomina ponownie po</Text>
               <Row>

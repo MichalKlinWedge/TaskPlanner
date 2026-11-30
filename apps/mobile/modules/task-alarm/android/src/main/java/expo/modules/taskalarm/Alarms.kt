@@ -156,6 +156,7 @@ object Alarms {
     return entry
   }
 
+  /** „Odrzuć” (plansza, powiadomienie) i zsunięcie powiadomienia: koniec bez ukończenia i bez kolejnego alarmu. */
   fun dismiss(context: Context, id: String) {
     close(context, id)
   }
@@ -219,9 +220,10 @@ object Alarms {
       .setAutoCancel(false)
       .setContentIntent(show)
       .setDeleteIntent(broadcast(context, DISMISS, id))
+      // Android pokazuje najwyżej trzy przyciski; „Edytuj” jest na planszy (klik w powiadomienie).
       .addAction(0, "Zakończ", broadcast(context, COMPLETE, id))
-      .addAction(0, "Edytuj", activity(context, EDIT, id))
       .addAction(0, "Czekaj ${entry.snoozeMin} min", broadcast(context, SNOOZE, id))
+      .addAction(0, "Odrzuć", broadcast(context, DISMISS, id))
     if (!entry.quiet) builder.setFullScreenIntent(show, true)
     // Sygnał i wibracja raz (bez FLAG_INSISTENT), dalej czeka plansza / powiadomienie.
     try {

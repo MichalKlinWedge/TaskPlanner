@@ -28,7 +28,7 @@ import androidx.core.view.WindowInsetsCompat
 import kotlin.math.max
 
 /**
- * Plansza alarmu nad ekranem blokady: zegar, tytuł, opis i „Zakończ” / „Edytuj” / „Czekaj N min”. Bez JS — widać ją
+ * Plansza alarmu nad ekranem blokady: zegar, tytuł, opis i „Zakończ” / „Edytuj” / „Czekaj N min” / „Odrzuć”. Bez JS — widać ją
  * od razu po wybudzeniu telefonu. Kilka alarmów naraz pokazuje po kolei.
  */
 class AlarmActivity : Activity() {
@@ -201,6 +201,11 @@ class AlarmActivity : Activity() {
     row.addView(button("Edytuj", soft, fg) { edit(id) }, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f).apply { marginEnd = gap })
     row.addView(button("Czekaj ${entry.snoozeMin} min", soft, fg) { Alarms.snooze(this, id) }, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
     root.addView(row, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = gap })
+    // „Odrzuć”: plansza znika bez ukończenia i bez kolejnego alarmu (zadanie zostaje jak było).
+    root.addView(
+      button("Odrzuć", soft, fg) { Alarms.dismiss(this, id) },
+      LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = gap },
+    )
 
     setContentView(root)
     ViewCompat.requestApplyInsets(root)
