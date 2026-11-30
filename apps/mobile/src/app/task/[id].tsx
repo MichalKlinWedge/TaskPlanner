@@ -695,7 +695,7 @@ function TagsField({ task, data }: { task: ViewTask; data: AppData }) {
 
 /**
  * Odpowiedzialny (domyślnie twórca) i uczestnicy — tylko do informacji, bez dostępu dla tych osób.
- * Nowa nazwa w polu „+ osoba” dopisuje współpracownika (Przeglądaj → „Współpracownicy”).
+ * Nowa nazwa w polu „+ osoba” dopisuje współpracownika (zębatka w nagłówku → „Współpracownicy”).
  */
 function PeopleField({ task, data }: { task: ViewTask; data: AppData }) {
   const p = usePalette();

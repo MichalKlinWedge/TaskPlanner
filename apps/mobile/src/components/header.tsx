@@ -16,6 +16,7 @@ import { useSyncStatus } from '@/lib/local-query';
 
 import { NotificationBell } from './notifications';
 import { pickOption } from './pickers';
+import { SettingsMenuButton } from './settings-menu';
 import { openQuickAdd, QuickAddHeaderButton, useQuickAddTarget } from './task-list';
 import { usePalette } from './ui';
 
@@ -49,7 +50,7 @@ export function WorkspaceSwitcher() {
   );
 }
 
-/** Ustawienia (konto, synchronizacja, przypomnienia…) — zębatka z kropką stanu synchronizacji w rogu. */
+/** Zębatka z kropką stanu synchronizacji w rogu — menu: Ustawienia, Współpracownicy, Przestrzenie. */
 export function SettingsButton() {
   const p = usePalette();
   const status = useSyncStatus();
@@ -57,13 +58,13 @@ export function SettingsButton() {
   const color = !online || status.offline ? p.muted : status.error ? p.bad : status.lastAt ? p.ok : p.muted;
   const sync = !online ? 'tryb offline bez konta' : status.offline ? 'offline — zmiany czekają na telefonie' : status.syncing ? 'synchronizacja trwa' : status.error ? `błąd synchronizacji: ${status.error}` : 'zsynchronizowano';
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={`Ustawienia; ${sync}`} hitSlop={4} onPress={() => router.push('/settings')} style={styles.gear}>
+    <SettingsMenuButton accessibilityLabel={`Ustawienia; ${sync}`} style={styles.gear}>
       {/* U+FE0E — znak tekstowy, nie kolorowe emoji. */}
       <Text style={{ color: p.fg, fontSize: 21, lineHeight: 24 }}>{'⚙︎'}</Text>
       <View style={[styles.badge, { backgroundColor: p.card }]}>
         {status.syncing && !status.offline ? <ActivityIndicator size={10} color={p.accent} /> : <View style={[styles.dot, { backgroundColor: color }]} />}
       </View>
-    </Pressable>
+    </SettingsMenuButton>
   );
 }
 
