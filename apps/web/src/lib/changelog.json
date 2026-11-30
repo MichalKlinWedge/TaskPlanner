@@ -1,4 +1,5 @@
 [
+  {"version":"0.49.14.0","kind":"w","date":"2026-11-30","title":"Web: zębatka w nagłówku otwiera menu Ustawienia / Współpracownicy / Przestrzenie; te pozycje zniknęły z panelu bocznego"},
   {"version":"0.49.13.0","kind":"w","date":"2026-11-30","title":"Web: przycisk „+ Dodaj zadanie” przeniesiony z panelu bocznego na górną belkę"},
   {"version":"0.49.12.0","kind":"w","date":"2026-11-30","title":"Komentarze zadania od najnowszego, pole nowego komentarza nad listą"},
   {"version":"0.49.11.0","kind":"w","date":"2026-11-30","title":"Web: pasek formatowania opisu w panelu zadania mieści się w jednym wierszu"},

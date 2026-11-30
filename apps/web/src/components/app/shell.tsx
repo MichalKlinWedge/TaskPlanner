@@ -503,8 +503,6 @@ export function Shell({
     ...(settings.focus.enabled ? [{ route: { view: "focus" } as Route, icon: "🎯", label: "Skupienie" }] : []),
   ];
   const bottomNav: NavEntry[] = [
-    { route: { view: "manage" }, icon: "🗂️", label: "Przestrzenie i listy" },
-    { route: { view: "people" }, icon: "👥", label: "Współpracownicy" },
     { route: { view: "review", id: "daily" }, icon: "🧭", label: "Przegląd dnia" },
     { route: { view: "review", id: "weekly" }, icon: "🗒️", label: "Przegląd tygodnia" },
     { route: { view: "trash" }, icon: "🗑️", label: "Kosz" },

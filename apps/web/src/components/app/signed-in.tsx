@@ -5,7 +5,7 @@ import { STALE_LEADER_MESSAGE, SYNCED_TABLES, type TabStore } from "@taskplanner
 import { useEffect, useMemo, useState } from "react";
 
 import { parseSettings } from "@/lib/app-data";
-import { routeHash, useRoute } from "@/lib/route";
+import { routeHash } from "@/lib/route";
 import { closeStore, storeFor, useLocalQuery, useStaleLeader, useStoreStatus } from "@/lib/local-store";
 import { supabaseBrowser } from "@/lib/supabase-browser";
 import { useTheme } from "@/lib/theme";
@@ -14,6 +14,7 @@ import { APP_NUMBER } from "@/lib/version";
 import { NotificationBell } from "./notifications";
 import { ProfileForm, type ProfileValues } from "./profile-form";
 import { ScopeInvites } from "./sharing";
+import { SettingsMenu } from "./settings-menu";
 import { SettingsScreen } from "./settings-screen";
 import { HEADER_ACTIONS_ID, Shell } from "./shell";
 import { Card, Notice, Splash } from "./ui";
@@ -179,7 +180,6 @@ async function signOutOf(store: TabStore) {
 
 function AppHeader({ store, userId, email, settingsLink }: { store: TabStore; userId: string; email: string | null; settingsLink: boolean }) {
   const status = useStoreStatus();
-  const [route] = useRoute();
   const stale = useStaleLeader(store);
   const updated = useAppUpdated();
   const [pending, setPending] = useState(0);
@@ -294,17 +294,7 @@ function AppHeader({ store, userId, email, settingsLink }: { store: TabStore; us
         <span className="flex-1" />
         {email ? <span className="hidden text-xs text-[var(--muted)] sm:inline">{email}</span> : null}
         {settingsLink ? <NotificationBell store={store} userId={userId} /> : null}
-        {settingsLink ? (
-          <a
-            href={routeHash({ view: "settings" })}
-            aria-current={route.view === "settings" ? "page" : undefined}
-            aria-label="Ustawienia"
-            title="Ustawienia"
-            className={`px-1 text-base outline-none rounded focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${route.view === "settings" ? "opacity-100" : "opacity-70 hover:opacity-100"}`}
-          >
-            <span aria-hidden>⚙️</span>
-          </a>
-        ) : null}
+        {settingsLink ? <SettingsMenu /> : null}
         <button type="button" onClick={() => void signOut()} aria-label="Wyloguj" title="Wyloguj" className="px-1 py-1 opacity-70 outline-none hover:opacity-100 rounded focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-[var(--accent)]">
           <svg aria-hidden viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
             <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />

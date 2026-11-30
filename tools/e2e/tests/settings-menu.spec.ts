@@ -19,7 +19,10 @@ const SECTIONS = {
 
 test('menu sekcji ustawień', async ({ page }) => {
   await openApp(page, '#/today');
-  const openSettings = () => page.getByRole('link', { name: 'Ustawienia', exact: true }).click();
+  const openSettings = async () => {
+    await page.getByRole('button', { name: 'Ustawienia', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Ustawienia' }).click();
+  };
   const menu = page.getByRole('navigation', { name: 'Sekcje ustawień' });
   const item = (label: string) => menu.getByRole('link', { name: label, exact: true });
   const panel = page.getByRole('main').getByRole('heading', { level: 2 });
