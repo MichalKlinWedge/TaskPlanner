@@ -15,7 +15,7 @@ export function useTaskDescription(store: TabStore, taskId: string): string {
   return (rows[0]?.description_md as string | null) ?? "";
 }
 
-/** Komentarze od najstarszego. */
+/** Komentarze od najnowszego. */
 export function useTaskComments(store: TabStore, taskId: string) {
   const { rows } = useLocalQuery<Row>(store, "select id, body, posted_at, edited_at, created_by from task_comments where task_id = ? and deleted_at is null", [taskId], ["task_comments"]);
   return useMemo(

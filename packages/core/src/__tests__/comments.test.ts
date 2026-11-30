@@ -34,13 +34,13 @@ describe('komentarze', () => {
     });
   });
 
-  it('kolejność wątku, autor, czas w strefie użytkownika', () => {
+  it('od najnowszego, autor, czas w strefie użytkownika', () => {
     const list = [
       { id: 'b', postedAt: '2026-11-20T10:00:00Z' },
       { id: 'a', postedAt: '2026-11-20T10:00:00+00:00' },
       { id: 'c', postedAt: '2026-11-19T22:00:00Z' },
     ];
-    expect(sortComments(list).map((c) => c.id)).toEqual(['c', 'a', 'b']);
+    expect(sortComments(list).map((c) => c.id)).toEqual(['b', 'a', 'c']);
     expect(commentAuthor(null, USER)).toBe('Ty');
     expect(commentAuthor(USER, USER)).toBe('Ty');
     expect(commentAuthor('00000000-0000-4000-8000-000000000002', USER)).toBe('Inna osoba');

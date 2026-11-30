@@ -836,6 +836,22 @@ function CommentsField({ task, data, today }: { task: ViewTask; data: AppData; t
 
   return (
     <Block title={`Komentarze${comments.length ? ` · ${comments.length}` : ''}`}>
+      <TextInput
+        multiline
+        value={draft}
+        onChangeText={setDraft}
+        placeholder="Napisz komentarz…"
+        placeholderTextColor={p.muted}
+        maxLength={MAX_COMMENT_LENGTH}
+        accessibilityLabel="Nowy komentarz"
+        textAlignVertical="top"
+        style={[styles.input, styles.commentInput, { color: p.fg, borderColor: p.border }]}
+      />
+      {draft.trim() ? (
+        <View style={styles.pills}>
+          <Pill label="Dodaj komentarz" color={p.accent} onPress={submit} />
+        </View>
+      ) : null}
       {comments.map((c) => (
         <View key={c.id} style={[styles.comment, { borderColor: p.border }]}>
           <View style={styles.reminder}>
@@ -875,22 +891,6 @@ function CommentsField({ task, data, today }: { task: ViewTask; data: AppData; t
           )}
         </View>
       ))}
-      <TextInput
-        multiline
-        value={draft}
-        onChangeText={setDraft}
-        placeholder="Napisz komentarz…"
-        placeholderTextColor={p.muted}
-        maxLength={MAX_COMMENT_LENGTH}
-        accessibilityLabel="Nowy komentarz"
-        textAlignVertical="top"
-        style={[styles.input, styles.commentInput, { color: p.fg, borderColor: p.border }]}
-      />
-      {draft.trim() ? (
-        <View style={styles.pills}>
-          <Pill label="Dodaj komentarz" color={p.accent} onPress={submit} />
-        </View>
-      ) : null}
     </Block>
   );
 }

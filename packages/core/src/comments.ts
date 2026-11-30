@@ -52,9 +52,9 @@ export function deleteCommentOps(commentId: string, now: Date | string): { ops: 
   };
 }
 
-/** Od najstarszego (kolejność wątku); ta sama chwila — po id (UUIDv7). */
+/** Od najnowszego; ta sama chwila — późniejsze id (UUIDv7) wyżej. */
 export const sortComments = <T extends Pick<TaskComment, 'id' | 'postedAt'>>(comments: readonly T[]): T[] =>
-  [...comments].sort((a, b) => Date.parse(a.postedAt) - Date.parse(b.postedAt) || (a.id < b.id ? -1 : 1));
+  [...comments].sort((a, b) => Date.parse(b.postedAt) - Date.parse(a.postedAt) || (a.id < b.id ? 1 : -1));
 
 /** Autor komentarza: „Ty” albo „Inna osoba” (cudze komentarze dojdą ze współdzieleniem). */
 export const commentAuthor = (authorId: string | null, userId: string): string => (!authorId || authorId === userId ? 'Ty' : 'Inna osoba');

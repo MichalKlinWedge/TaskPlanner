@@ -947,8 +947,25 @@ function CommentsField({ task }: { task: ViewTask }) {
 
   return (
     <Block title={`Komentarze${comments.length ? ` · ${comments.length}` : ""}`}>
+      <div className="flex flex-col gap-1">
+        <textarea
+          aria-label="Nowy komentarz"
+          value={draft}
+          maxLength={MAX_COMMENT_LENGTH}
+          rows={2}
+          placeholder="Napisz komentarz… (Ctrl+Enter — dodaj)"
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={keys(submit)}
+          className={area}
+        />
+        {draft.trim() ? (
+          <div>
+            <Button onClick={submit}>Dodaj komentarz</Button>
+          </div>
+        ) : null}
+      </div>
       {comments.length ? (
-        <ol className="mb-3 flex flex-col gap-3" aria-label="Komentarze">
+        <ol className="mt-3 flex flex-col gap-3" aria-label="Komentarze">
           {comments.map((c) => (
             <li key={c.id} className="text-sm">
               <div className="flex items-center gap-2 text-xs text-[var(--muted)]">
@@ -992,23 +1009,6 @@ function CommentsField({ task }: { task: ViewTask }) {
           ))}
         </ol>
       ) : null}
-      <div className="flex flex-col gap-1">
-        <textarea
-          aria-label="Nowy komentarz"
-          value={draft}
-          maxLength={MAX_COMMENT_LENGTH}
-          rows={2}
-          placeholder="Napisz komentarz… (Ctrl+Enter — dodaj)"
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={keys(submit)}
-          className={area}
-        />
-        {draft.trim() ? (
-          <div>
-            <Button onClick={submit}>Dodaj komentarz</Button>
-          </div>
-        ) : null}
-      </div>
     </Block>
   );
 }
