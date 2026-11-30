@@ -502,6 +502,9 @@ export function Shell({
     { route: { view: "habits" }, icon: "🌱", label: "Cykliczne", count: counts.habits || undefined },
     ...(settings.focus.enabled ? [{ route: { view: "focus" } as Route, icon: "🎯", label: "Skupienie" }] : []),
   ];
+  // Linia oddziela widoki zadań od widoków planowania (od „Tablicy”).
+  const boardAt = mainNav.findIndex((n) => n.route.view === "board");
+  const navGroups = [mainNav.slice(0, boardAt), mainNav.slice(boardAt)];
   const bottomNav: NavEntry[] = [
     { route: { view: "review", id: "daily" }, icon: "🧭", label: "Przegląd dnia" },
     { route: { view: "review", id: "weekly" }, icon: "🗒️", label: "Przegląd tygodnia" },
@@ -585,10 +588,11 @@ export function Shell({
                   »
                 </button>
                 <FocusIndicator navigate={navigate} compact />
-                {mainNav.map((n) => (
-                  <NavItem key={routeHash(n.route)} {...n} current={route} navigate={navigate} compact />
-                ))}
-                <div className="my-2 w-8 border-t border-[var(--line)]" />
+                {navGroups.map((group, i) => [
+                  i ? <div key={`line-${i}`} className="my-1 w-8 border-t border-[var(--line)]" /> : null,
+                  ...group.map((n) => <NavItem key={routeHash(n.route)} {...n} current={route} navigate={navigate} compact />),
+                ])}
+                <div className="my-1 w-8 border-t border-[var(--line)]" />
                 {bottomNav.map((n) => (
                   <NavItem key={routeHash(n.route)} {...n} current={route} navigate={navigate} compact />
                 ))}
@@ -623,13 +627,18 @@ export function Shell({
             <FocusIndicator navigate={navigate} />
             <ReviewNudge settings={settings} navigate={navigate} />
             <nav className="flex flex-col gap-0.5">
-              {mainNav.map((n) => (
-                <NavItem key={routeHash(n.route)} {...n} current={route} navigate={navigate} />
-              ))}
+              {navGroups.map((group, i) => [
+                i ? <div key={`line-${i}`} className="my-1 border-t border-[var(--line)]" /> : null,
+                ...group.map((n) => <NavItem key={routeHash(n.route)} {...n} current={route} navigate={navigate} />),
+              ])}
             </nav>
-            {workspaces.map((w) => (
-              <WorkspaceLists key={w.id} name={w.name} color={w.color} role={w.role} members={w.members} lists={sectionLists(w.id)} counts={counts.perList} route={route} navigate={navigate} />
-            ))}
+            {workspaces.length ? (
+              <div className="mt-2 border-t border-[var(--line)] pt-1.5 [&>section:first-child]:mt-0">
+                {workspaces.map((w) => (
+                  <WorkspaceLists key={w.id} name={w.name} color={w.color} role={w.role} members={w.members} lists={sectionLists(w.id)} counts={counts.perList} route={route} navigate={navigate} />
+                ))}
+              </div>
+            ) : null}
             {data.savedFilters.length ? (
               <SidebarSection title="Filtry">
                 {data.savedFilters.map((f) => (
@@ -644,7 +653,7 @@ export function Shell({
                 ))}
               </SidebarSection>
             ) : null}
-            <nav className="mt-4 flex flex-col gap-0.5 border-t border-[var(--line)] pt-3">
+            <nav className="mt-2 flex flex-col gap-0.5 border-t border-[var(--line)] pt-1.5">
               {bottomNav.map((n) => (
                 <NavItem key={routeHash(n.route)} {...n} current={route} navigate={navigate} />
               ))}
