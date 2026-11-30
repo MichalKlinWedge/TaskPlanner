@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Widoki list (M9): Inbox, Dziś, Zaległe, Nadchodzące, Bez terminu, lista/projekt. Wybór i kolejność zadań liczy
+ * Widoki list (M9): Inbox, Dziś, Jutro, Zaległe, Nadchodzące, Bez terminu, lista/projekt. Wybór i kolejność zadań liczy
  * `@taskplanner/core` (`selectInbox`, `selectToday`, `selectUpcoming`, `buildTree`, `groupTasks`…);
  * tu jest tylko układ. Widoki zbiorcze mają opcje widoku listy (`useSmartView`): „Lista | Tablica” i kolumny
  * z `settings.views` profilu; tablica z `smartBoard`. W trybie „Lista” każdy z nich ma „⛶ Pełny ekran” (`full-view.tsx`;
@@ -35,6 +35,7 @@ import {
   relativeDay,
   selectInbox,
   selectToday,
+  selectTomorrow,
   selectOverdue,
   selectUndated,
   selectUpcoming,
@@ -445,6 +446,77 @@ export function TodayView({ data, ctx, targetInbox, toolbar, aside }: ViewProps 
           ) : null}
           </ColumnsScroll>
           {empty ? <Empty>Na dziś nic nie ma.</Empty> : null}
+        </div>
+        {aside}
+      </div>
+      )}
+    </FullViewLayer>
+  );
+}
+
+// ── Jutro ────────────────────────────────────────────────────────────────────────────────────
+
+/** Układ jak „Dziś” na jutrzejszy dzień: bez zaległych i ukończonych; nawyki tylko do podglądu (odhacza się je w dniu). */
+export function TomorrowView({ data, ctx, targetInbox, toolbar, aside }: ViewProps & { aside?: ReactNode }) {
+  const smart = useSmartView("tomorrow", ctx, targetInbox);
+  const { by, dir } = smart.sort;
+  const tomorrow = addDays(ctx.today, 1);
+  const view = useMemo(() => {
+    const day = selectTomorrow(data.tasks, ctx);
+    const sort = (items: ViewTask[]) => [...sortSection(items, by, dir, (t) => t)];
+    return { ...day, tomorrow: sort(day.tomorrow), ongoing: sort(day.ongoing) };
+  }, [data.tasks, ctx, by, dir]);
+  const names = listNames(data);
+  const open = view.tomorrow.length;
+  const empty = !open && !view.ongoing.length && !view.habits.length;
+  return (
+    <FullViewLayer view={smart.fullView}>
+      <Header title="Jutro" subtitle={`${capitalized(dayLabel(tomorrow))} · ${plural(open, ["zadanie", "zadania", "zadań"])}`}>
+        <TaskExportButton
+          title="Jutro"
+          data={data}
+          ctx={ctx}
+          count={open + view.ongoing.length}
+          rows={() => [...view.tomorrow.map((task) => ({ task, section: "Jutro" })), ...view.ongoing.map((task) => ({ task, section: VIEW_SECTION.ongoing }))]}
+        />
+        {smart.switcher}
+      </Header>
+      {smart.columnsBar}
+      {smart.kanban ? (
+        <>
+          {toolbar}
+          {smart.board(data.tasks, { addLabel: "Dodaj zadanie na jutro" })}
+        </>
+      ) : (
+      <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_18rem] lg:gap-8">
+        <div className="min-w-0">
+          {toolbar}
+          <QuickAdd listId={targetInbox?.id} dueDate={tomorrow} placeholder="Dodaj zadanie na jutro" />
+          <ColumnsScroll columns={smart.cols.columns}>
+          {open || view.ongoing.length ? smart.columnsHeader : null}
+          {view.tomorrow.length ? (
+            <Section title="Jutro" count={view.tomorrow.length}>
+              <Paged items={view.tomorrow}>{(t) => <TaskItem key={t.id} task={t} today={ctx.today} showDate={false} listName={names.get(t.listId)} {...smart.cols} />}</Paged>
+            </Section>
+          ) : null}
+          {view.ongoing.length ? (
+            <Section title={VIEW_SECTION.ongoing} count={view.ongoing.length}>
+              <Paged items={view.ongoing}>{(t) => <TaskItem key={t.id} task={t} today={ctx.today} listName={names.get(t.listId)} {...smart.cols} />}</Paged>
+            </Section>
+          ) : null}
+          {view.habits.length ? (
+            <Section title={VIEW_SECTION.habits} count={view.habits.length}>
+              {view.habits.map((task) => (
+                <li key={task.id} data-task-id={task.id} className="py-2">
+                  <a href={`#/habit/${task.id}`} className="block truncate text-sm hover:underline">
+                    {task.title}
+                  </a>
+                </li>
+              ))}
+            </Section>
+          ) : null}
+          </ColumnsScroll>
+          {empty ? <Empty>Na jutro nic nie ma.</Empty> : null}
         </div>
         {aside}
       </div>

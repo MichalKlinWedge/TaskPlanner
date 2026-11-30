@@ -10,6 +10,7 @@ export type Route =
   | { view: "home" }
   | { view: "inbox" }
   | { view: "today" }
+  | { view: "tomorrow" }
   | { view: "overdue" }
   | { view: "upcoming" }
   | { view: "undated" }
@@ -40,6 +41,7 @@ export function parseRoute(hash: string): Route {
     case "home":
     case "inbox":
     case "today":
+    case "tomorrow":
     case "overdue":
     case "upcoming":
     case "undated":

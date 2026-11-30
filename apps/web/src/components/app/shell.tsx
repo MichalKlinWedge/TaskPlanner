@@ -4,7 +4,7 @@
  * Powłoka aplikacji (MVP-2): pasek boczny z widokami stałymi i licznikami, przełącznik przestrzeni
  * z trybem „Wszystkie” (M2), listy i projekty przestrzeni, treść według `#` adresu.
  */
-import { applyFilter, assignSelfOps, BOARD_BY, bulkTaskOps, dayLabel, sharedText, habitsForDay, isEmptyFilter, isOpen, keepShownSelection, listShareBadge, plural, pluginRequestOps, selectInbox, selectToday, selectUndated, SORT_BY, tagsForWorkspace, VIEW_SECTION, type BoardBy, type BulkAction, type FilterQuery, type ListShareBadge, type LocalDate, type ProfileSettings, type QuickAddSlot, type SortBy, type SortDir, type ViewContext, type WebClip } from "@taskplanner/core";
+import { addDays, applyFilter, assignSelfOps, BOARD_BY, bulkTaskOps, dayLabel, sharedText, habitsForDay, isEmptyFilter, isOpen, keepShownSelection, listShareBadge, plural, pluginRequestOps, selectInbox, selectToday, selectUndated, SORT_BY, tagsForWorkspace, VIEW_SECTION, type BoardBy, type BulkAction, type FilterQuery, type ListShareBadge, type LocalDate, type ProfileSettings, type QuickAddSlot, type SortBy, type SortDir, type ViewContext, type WebClip } from "@taskplanner/core";
 import type { TabStore } from "@taskplanner/sync";
 import dynamic from "next/dynamic";
 import { createPortal } from "react-dom";
@@ -42,7 +42,7 @@ import { ReminderPopup } from "./reminder-popup";
 import { TaskPanel } from "./task-panel";
 import { TaskActionsProvider, useTaskActions } from "./task-item";
 import { Select, Splash } from "./ui";
-import { FilterEmptyContext, InboxView, ListView, OverdueView, TodayView, TrashView, UndatedView, UpcomingView } from "./views";
+import { FilterEmptyContext, InboxView, ListView, OverdueView, TodayView, TomorrowView, TrashView, UndatedView, UpcomingView } from "./views";
 
 // Oś czasu (SVAR Gantt) — osobny kawałek kodu, dociągany w wolnej chwili po starcie i przy pierwszym otwarciu.
 const loadTimeline = () => import("./timeline");
@@ -93,6 +93,7 @@ export function Shell({
   settingsView: ReactNode;
 }) {
   const today = useToday(settings.timeZone);
+  const tomorrow = addDays(today, 1);
   const data = useAppData(store, today);
   const [route, navigate] = useRoute();
   const stored = useSyncExternalStore(subscribeWorkspace, readWorkspace, () => ALL);
@@ -361,8 +362,8 @@ export function Shell({
   const list = foundList && localPrefs ? { ...foundList, prefs: localPrefs } : foundList;
   const tag = route.view === "tag" ? data.tags.find((t) => t.id === route.id) : undefined;
   const savedFilter = route.view === "filter" ? data.savedFilters.find((f) => f.id === route.id) : undefined;
-  const filterable = ["inbox", "today", "overdue", "upcoming", "undated", "list", "board"].includes(route.view);
-  const smartPrefs = route.view === "inbox" || route.view === "today" || route.view === "overdue" || route.view === "upcoming" || route.view === "undated" || route.view === "tag" || route.view === "filter" ? settings.views[route.view] : undefined;
+  const filterable = ["inbox", "today", "tomorrow", "overdue", "upcoming", "undated", "list", "board"].includes(route.view);
+  const smartPrefs = route.view === "inbox" || route.view === "today" || route.view === "tomorrow" || route.view === "overdue" || route.view === "upcoming" || route.view === "undated" || route.view === "tag" || route.view === "filter" ? settings.views[route.view] : undefined;
   const hasColumns = !!(list?.prefs ?? smartPrefs)?.columns?.length;
   const wide = smartPrefs?.view === "kanban" || route.view === "board" || route.view === "calendar" || route.view === "timeline" || list?.prefs.view === "kanban" || list?.prefs.view === "canvas";
   // Widoki dostają zadania po filtrze doraźnym; liczniki paska bocznego liczą się z pełnych danych.
@@ -392,6 +393,8 @@ export function Shell({
       <InboxView {...props} />
     ) : route.view === "today" ? (
       <TodayView {...props} aside={<DayPlan key={`${today}:${workspaceId ?? ""}`} data={data} ctx={ctx} settings={settings} />} />
+    ) : route.view === "tomorrow" ? (
+      <TomorrowView {...props} aside={<DayPlan key={`${tomorrow}:${workspaceId ?? ""}`} data={data} ctx={ctx} settings={settings} date={tomorrow} />} />
     ) : route.view === "overdue" ? (
       <OverdueView {...props} />
     ) : route.view === "upcoming" ? (
@@ -492,8 +495,9 @@ export function Shell({
   const mainNav: NavEntry[] = [
     { route: { view: "home" }, icon: "🏠", label: "Start" },
     { route: { view: "inbox" }, icon: "📥", label: "Inbox", count: counts.inbox },
-    { route: { view: "today" }, icon: "☀️", label: "Dziś", count: counts.today, alert: counts.overdue > 0 },
     { route: { view: "overdue" }, icon: "⏰", label: VIEW_SECTION.overdue, count: overdueCount || undefined, alert: overdueCount > 0 },
+    { route: { view: "today" }, icon: "☀️", label: "Dziś", count: counts.today, alert: counts.overdue > 0 },
+    { route: { view: "tomorrow" }, icon: "🌅", label: "Jutro" },
     { route: { view: "upcoming" }, icon: "📅", label: "Nadchodzące" },
     { route: { view: "undated" }, icon: "🗂", label: VIEW_SECTION.noDate, count: counts.undated || undefined },
     { route: { view: "board" }, icon: "▦", label: "Tablica" },
@@ -518,7 +522,7 @@ export function Shell({
   const sideButton = "hidden shrink-0 rounded-md px-2 text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--foreground)] md:block";
   // Okno szybkiego dodawania dodaje tam, skąd je wywołano (lista / „Dziś” z dzisiejszym terminem);
   // udostępnione z innej aplikacji / zakładki — zawsze do Inboxu, bez terminu, jak na telefonie (R-09).
-  const quickDefaults = shared ? { listId: targetInbox?.id } : list ? { listId: list.id } : route.view === "today" ? { listId: targetInbox?.id, dueDate: today } : { listId: targetInbox?.id };
+  const quickDefaults = shared ? { listId: targetInbox?.id } : list ? { listId: list.id } : route.view === "today" ? { listId: targetInbox?.id, dueDate: today } : route.view === "tomorrow" ? { listId: targetInbox?.id, dueDate: tomorrow } : { listId: targetInbox?.id };
 
   return (
     <AppEnvProvider value={{ store, data, userId, email, timeZone: settings.timeZone, settings, today, workspaceId, openTask, openTaskId, openTaskMode, selectedIds, select }}>
@@ -661,7 +665,7 @@ export function Shell({
             </div>
           </aside>
           <main ref={mainRef} className="@container relative min-w-0 flex-1 overflow-y-auto lg:[&:has(~[data-task-panel=full])]:hidden">
-            <div className={route.view === "settings" ? "h-full" : `mx-auto w-full p-4 pb-20 [--tp-pad:1rem] sm:p-6 sm:[--tp-pad:1.5rem] ${route.view === "timeline" ? "h-full" : ""} ${wide ? "" : route.view === "today" || route.view === "home" ? (hasColumns && route.view === "today" ? "max-w-7xl" : "max-w-5xl") : hasColumns ? "max-w-6xl" : route.view === "manage" ? "max-w-5xl" : "max-w-3xl"}`}>{content}</div>
+            <div className={route.view === "settings" ? "h-full" : `mx-auto w-full p-4 pb-20 [--tp-pad:1rem] sm:p-6 sm:[--tp-pad:1.5rem] ${route.view === "timeline" ? "h-full" : ""} ${wide ? "" : route.view === "today" || route.view === "tomorrow" || route.view === "home" ? (hasColumns && (route.view === "today" || route.view === "tomorrow") ? "max-w-7xl" : "max-w-5xl") : hasColumns ? "max-w-6xl" : route.view === "manage" ? "max-w-5xl" : "max-w-3xl"}`}>{content}</div>
           </main>
           {openTaskId ? <TaskPanel key={openTaskId} taskId={openTaskId} /> : null}
         </div>

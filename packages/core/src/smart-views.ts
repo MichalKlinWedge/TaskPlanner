@@ -1,16 +1,17 @@
 /**
- * Widoki zbiorcze (Inbox, Dziś, Zaległe, Nadchodzące, Bez terminu) z opcjami widoku listy: „Lista | Tablica” i kolumny.
+ * Widoki zbiorcze (Inbox, Dziś, Jutro, Zaległe, Nadchodzące, Bez terminu) z opcjami widoku listy: „Lista | Tablica” i kolumny.
  * Ustawienia są w profilu (`settings.views`, synchronizowane); tablica pokazuje te same zadania co lista widoku.
  */
 import type { BoardOptions } from './kanban.ts';
 import { SMART_SORT_BY, SORT_BY, VIEW_SECTION } from './labels.ts';
 import type { ProfileSettings, SmartViewPrefs } from './schemas/model.ts';
 import type { LocalDate } from './schemas/primitives.ts';
-import { isOpen, selectInbox, selectOverdue, selectToday, selectUndated, selectUpcoming, type SortBy, type SortDir, type ViewContext, type ViewTask } from './views.ts';
+import { addDays } from './dates.ts';
+import { isOpen, selectInbox, selectOverdue, selectToday, selectTomorrow, selectUndated, selectUpcoming, type SortBy, type SortDir, type ViewContext, type ViewTask } from './views.ts';
 
-export type SmartView = 'inbox' | 'today' | 'overdue' | 'upcoming' | 'undated';
+export type SmartView = 'inbox' | 'today' | 'tomorrow' | 'overdue' | 'upcoming' | 'undated';
 
-export const SMART_VIEW: Record<SmartView, string> = { inbox: 'Inbox', today: VIEW_SECTION.today, overdue: VIEW_SECTION.overdue, upcoming: 'Nadchodzące', undated: VIEW_SECTION.noDate };
+export const SMART_VIEW: Record<SmartView, string> = { inbox: 'Inbox', today: VIEW_SECTION.today, tomorrow: 'Jutro', overdue: VIEW_SECTION.overdue, upcoming: 'Nadchodzące', undated: VIEW_SECTION.noDate };
 
 /** Ile dni „Nadchodzące” pokazuje osobno (lista i tablica). */
 export const UPCOMING_DAYS = 14;
@@ -75,6 +76,10 @@ export function smartBoard(view: SmartView, tasks: readonly ViewTask[], ctx: Vie
   if (view === 'today') {
     const { overdue, today, ongoing, done } = selectToday(tasks, ctx);
     return { tasks: [...overdue, ...today, ...ongoing, ...done], options: DATED, doneNote: '„Gotowe” — ukończone dziś', addDue: ctx.today };
+  }
+  if (view === 'tomorrow') {
+    const { tomorrow, ongoing } = selectTomorrow(tasks, ctx);
+    return { tasks: [...tomorrow, ...ongoing], options: DATED, doneNote: null, addDue: addDays(ctx.today, 1) };
   }
   if (view === 'overdue') {
     const { today, earlier } = selectOverdue(tasks, ctx, now);

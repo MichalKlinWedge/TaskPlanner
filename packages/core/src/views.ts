@@ -240,6 +240,21 @@ export function selectToday(tasks: readonly ViewTask[], ctx: ViewContext, { comp
   return view;
 }
 
+export interface TomorrowView {
+  /** `due_date` = jutro: z godziną według godziny, potem bez godziny według kolejności ręcznej. */
+  tomorrow: ViewTask[];
+  /** Zakres `start_date`–`due_date` obejmuje jutro, a termin jest później. */
+  ongoing: ViewTask[];
+  /** Nawyki z okresem na jutro. */
+  habits: ViewTask[];
+}
+
+/** „Jutro”: to, co „Dziś” pokaże jutro, bez zaległych i ukończonych. */
+export function selectTomorrow(tasks: readonly ViewTask[], ctx: ViewContext): TomorrowView {
+  const { today, ongoing, habits } = selectToday(tasks, { ...ctx, today: addDays(ctx.today, 1) }, { completed: 'hidden' });
+  return { tomorrow: today, ongoing, habits };
+}
+
 // ── Zaległe ──────────────────────────────────────────────────────────────────────────────────
 
 export interface OverdueView {
