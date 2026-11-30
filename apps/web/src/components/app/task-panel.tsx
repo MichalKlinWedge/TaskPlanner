@@ -1663,6 +1663,17 @@ export function DescriptionEditor({ taskId, readOnly = false }: { taskId: string
     else setPasteNote("W schowku nie ma tekstu.");
   };
 
+  const iconClass = full ? "shrink-0" : "w-6! shrink-0";
+  const sepClass = full ? "mx-1" : "mx-0.5";
+  const fullButton = full ? (
+    <Button kind="ghost" className="shrink-0 text-xs" onClick={closeFull}>
+      ✕ Zamknij (Esc)
+    </Button>
+  ) : (
+    <IconButton label="Pełny ekran" className={iconClass} onClick={() => setFull(true)}>
+      ⛶
+    </IconButton>
+  );
   const toolbar = (
     <div className="flex flex-wrap items-center gap-1">
       {readOnly ? null : (
@@ -1680,32 +1691,30 @@ export function DescriptionEditor({ taskId, readOnly = false }: { taskId: string
           ))}
         </div>
       )}
-      {preview ? null : (
-        <div className="flex flex-wrap items-center" role="toolbar" aria-label="Formatowanie opisu">
+      {preview ? (
+        <>
+          <span className="flex-1" />
+          {fullButton}
+        </>
+      ) : (
+        // Jeden wiersz z „⛶” na końcu; w wąskim panelu węższe przyciski i odstępy.
+        <div className="flex grow items-center" role="toolbar" aria-label="Formatowanie opisu">
           {FORMAT_BUTTONS.map((b) => (
             <span key={b.action} className="contents">
-              {b.sep ? <span aria-hidden className="mx-1 h-4 w-px bg-[var(--line)]" /> : null}
+              {b.sep ? <span aria-hidden className={`${sepClass} h-4 w-px shrink-0 bg-[var(--line)]`} /> : null}
               {/* `mousedown` bez domyślnej akcji: pole nie traci fokusu (ani zaznaczenia) przy kliknięciu. */}
-              <IconButton label={b.label} onMouseDown={(e) => e.preventDefault()} onClick={() => format(b.action)}>
+              <IconButton label={b.label} className={iconClass} onMouseDown={(e) => e.preventDefault()} onClick={() => format(b.action)}>
                 {b.icon}
               </IconButton>
             </span>
           ))}
-          <span aria-hidden className="mx-1 h-4 w-px bg-[var(--line)]" />
-          <IconButton label="Wklej z formatowaniem (zamiana na Markdown)" onMouseDown={(e) => e.preventDefault()} onClick={() => void pasteFormatted()}>
+          <span aria-hidden className={`${sepClass} h-4 w-px shrink-0 bg-[var(--line)]`} />
+          <IconButton label="Wklej z formatowaniem (zamiana na Markdown)" className={iconClass} onMouseDown={(e) => e.preventDefault()} onClick={() => void pasteFormatted()}>
             📋
           </IconButton>
+          <span className="flex-1" />
+          {fullButton}
         </div>
-      )}
-      <span className="flex-1" />
-      {full ? (
-        <Button kind="ghost" className="text-xs" onClick={closeFull}>
-          ✕ Zamknij (Esc)
-        </Button>
-      ) : (
-        <IconButton label="Pełny ekran" onClick={() => setFull(true)}>
-          ⛶
-        </IconButton>
       )}
     </div>
   );
