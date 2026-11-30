@@ -293,6 +293,7 @@ export default function RootLayout() {
             <Stack.Screen name="board" options={{ title: 'Tablica' }} />
             <Stack.Screen name="calendar" options={{ title: 'Kalendarz' }} />
             <Stack.Screen name="overdue" options={{ title: 'Zaległe' }} />
+            <Stack.Screen name="tomorrow" options={{ title: 'Jutro' }} />
             <Stack.Screen name="undated" options={{ title: 'Bez terminu' }} />
             <Stack.Screen name="review/daily" options={{ title: 'Przegląd dnia' }} />
             <Stack.Screen name="review/weekly" options={{ title: 'Przegląd tygodnia' }} />

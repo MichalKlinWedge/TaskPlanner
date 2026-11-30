@@ -141,6 +141,7 @@ export default function BrowseScreen() {
       {/* Jak pasek boczny webu: widoki zadań, potem — od „Tablicy” — widoki planowania. */}
       <Group title="Zadania">
         <Item title={VIEW_SECTION.overdue} hint="Po terminie, także dzisiejsze po godzinie" count={overdue} alert href="/overdue" />
+        <Item title="Jutro" hint="Zadania i nawyki na jutro, plan dnia" href="/tomorrow" />
         <Item title={VIEW_SECTION.noDate} hint="Otwarte zadania do zaplanowania, według list" count={undated} href="/undated" />
       </Group>
 
