@@ -69,6 +69,9 @@ import {
   markdownContinueList,
   markdownCheckboxLines,
   markdownEdit,
+  attachmentInsertEdit,
+  appendAttachments,
+  fileProblem,
   markdownPaste,
   toggleMarkdownCheckbox,
   reorderTaskTagOps,
@@ -92,7 +95,7 @@ import {
   type TrashPreview,
   type ViewTask,
 } from "@taskplanner/core";
-import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type CSSProperties, type DragEvent as ReactDragEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { listEditable } from "@/lib/app-data";
@@ -106,7 +109,7 @@ import { useTrash } from "@/lib/trash";
 
 import { BreakdownField } from "./ai-breakdown";
 import { AppEnvProvider, useAppEnv } from "./app-env";
-import { AttachmentsField } from "./attachments";
+import { AttachmentsField, useAttachments } from "./attachments";
 import { TaskTimeField } from "./focus";
 import { MarkdownPreview } from "./markdown-preview";
 import { PurgeButton } from "./purge-button";
@@ -1467,10 +1470,13 @@ function applyTextEdit(area: HTMLTextAreaElement, edit: MarkdownTextEdit, setTex
  * pokazuje wynik, „⛶” otwiera opis na pełnym ekranie (Esc wraca). Zapis przy opuszczeniu pola.
  * Wklejanie z formatowaniem (core `htmlToMarkdown`): przycisk „📋” czyta schowek, a po zwykłym Ctrl+V
  * sformatowanego tekstu pod polem jest „Zamień na Markdown” (działa też bez zgody na odczyt schowka).
+ * Obraz / plik wklejony (Ctrl+V) albo upuszczony na pole — jak w GitLabie: trafia do załączników zadania
+ * (kolejka plików, też offline), a w opisie zostaje odnośnik `![nazwa](attachment:<id>)` (core `attachmentMarkdown`).
  */
 export function DescriptionEditor({ taskId, readOnly = false }: { taskId: string; readOnly?: boolean }) {
   const { store } = useAppEnv();
-  const { run } = useTaskActions();
+  const { run, notify } = useTaskActions();
+  const attachments = useAttachments();
   const saved = useTaskDescription(store, taskId);
   const [draft, setDraft] = useState(saved);
   const [base, setBase] = useState(saved);
@@ -1563,10 +1569,59 @@ export function DescriptionEditor({ taskId, readOnly = false }: { taskId: string
   const [pasteNote, setPasteNote] = useState<string | null>(null);
   const insertText = (el: HTMLTextAreaElement, from: number, to: number, insert: string) =>
     applyTextEdit(el, { from, to, insert, selStart: from + insert.length, selEnd: from + insert.length }, setDraft);
+  // Pliki z opisu: najpierw kolejka (id), potem odnośniki w miejscu kursora; w podglądzie — na końcu opisu.
+  const [dropping, setDropping] = useState(false);
+  const attachFiles = async (files: readonly File[]) => {
+    const problem = (f: File) => fileProblem({ name: f.name, mime: f.type, size: f.size });
+    const problems = files.map(problem).filter(Boolean);
+    if (problems.length) notify(problems.join(" "));
+    const ok = files.filter((f) => !problem(f));
+    if (readOnly || !ok.length) return;
+    const added = await attachments.addFiles(taskId, ok).catch((e: unknown) => {
+      notify(`Nie udało się zapisać pliku: ${e instanceof Error ? e.message : String(e)}`);
+      return [];
+    });
+    if (!added.length) return;
+    const el = area.current;
+    if (el?.isConnected) {
+      applyTextEdit(el, attachmentInsertEdit(el.value, Math.min(el.selectionStart, el.selectionEnd), Math.max(el.selectionStart, el.selectionEnd), added), setDraft);
+    } else {
+      const next = appendAttachments(latest.current.draft, added);
+      setDraft(next);
+      void run([{ table: "tasks", id: taskId, patch: { description_md: next.trim() || null } }]);
+    }
+    const count = plural(added.length, ["plik", "pliki", "plików"]);
+    notify(navigator.onLine ? `Dodano do opisu i załączników: ${count}` : `Dodano do opisu: ${count} — wysyłka po połączeniu`);
+  };
+  const dropZone = readOnly
+    ? {}
+    : {
+        onDragOver: (e: ReactDragEvent) => {
+          if (![...e.dataTransfer.types].includes("Files")) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "copy";
+          setDropping(true);
+        },
+        onDragLeave: () => setDropping(false),
+        onDrop: (e: ReactDragEvent) => {
+          setDropping(false);
+          const files = [...e.dataTransfer.files];
+          if (!files.length) return;
+          e.preventDefault();
+          void attachFiles(files);
+        },
+      };
   const onAreaPaste = (e: ReactClipboardEvent<HTMLTextAreaElement>) => {
     const el = e.currentTarget;
     setPasteNote(null);
     setPasted(null);
+    // Sam obraz / plik w schowku (zrzut ekranu, „Kopiuj obraz”); Word i Excel dokładają obraz do tekstu — wtedy tekst.
+    const clipFiles = [...e.clipboardData.files];
+    if (clipFiles.length && !e.clipboardData.getData("text/plain").trim()) {
+      e.preventDefault();
+      void attachFiles(clipFiles);
+      return;
+    }
     const html = e.clipboardData.getData("text/html");
     const result = html ? htmlToMarkdown(html) : null;
     const plain = e.clipboardData.getData("text/plain").replace(/\r\n?/g, "\n");
@@ -1657,7 +1712,7 @@ export function DescriptionEditor({ taskId, readOnly = false }: { taskId: string
 
   const body = (fullScreen: boolean) =>
     preview ? (
-      <div className={`rounded-md border border-[var(--line)] px-3 py-2 ${fullScreen ? "min-h-0 flex-1 overflow-auto" : "min-h-16"}`}>
+      <div {...dropZone} className={`rounded-md border border-[var(--line)] px-3 py-2 ${dropping ? "outline-2 outline-dashed outline-[var(--accent)]" : ""} ${fullScreen ? "min-h-0 flex-1 overflow-auto" : "min-h-16"}`}>
         <MarkdownPreview markdown={draft} onEdit={readOnly ? undefined : () => setPreview(false)} onToggleCheckbox={readOnly ? undefined : toggleCheckbox} />
       </div>
     ) : (
@@ -1668,6 +1723,7 @@ export function DescriptionEditor({ taskId, readOnly = false }: { taskId: string
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={onAreaKey}
         onPaste={onAreaPaste}
+        {...dropZone}
         onFocus={() => setEditing(true)}
         onBlur={() => {
           save();
@@ -1675,8 +1731,8 @@ export function DescriptionEditor({ taskId, readOnly = false }: { taskId: string
         }}
         spellCheck
         aria-label="Opis zadania (Markdown)"
-        placeholder={"Opis w Markdown: **pogrubienie**, *kursywa*, - lista, - [ ] zadanie, [link](https://…), # nagłówek"}
-        className={`${inputClass} w-full font-mono text-[13px] leading-relaxed ${fullScreen ? "min-h-0 flex-1 resize-none" : "min-h-24 resize-y [field-sizing:content]"}`}
+        placeholder={"Opis w Markdown: **pogrubienie**, *kursywa*, - lista, - [ ] zadanie, [link](https://…), # nagłówek. Obraz: wklej (Ctrl+V) albo upuść tutaj."}
+        className={`${inputClass} ${dropping ? "outline-2 outline-dashed outline-[var(--accent)]" : ""} w-full font-mono text-[13px] leading-relaxed ${fullScreen ? "min-h-0 flex-1 resize-none" : "min-h-24 resize-y [field-sizing:content]"}`}
         rows={fullScreen ? undefined : 4}
       />
     );

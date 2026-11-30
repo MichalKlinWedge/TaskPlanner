@@ -5,6 +5,7 @@
  * linia pozioma; w tekście pogrubienie, kursywa, przekreślenie, kod i linki. Tekst, którego
  * składnia nie obejmuje, zostaje dosłownie — nic nie znika z podglądu.
  */
+import { attachmentRefId } from './attachments.ts';
 
 export interface MdSpan {
   text: string;
@@ -13,6 +14,10 @@ export interface MdSpan {
   strike?: boolean;
   code?: boolean;
   href?: string;
+  /** Odnośnik do załącznika zadania (`attachment:<id>`) — otwiera plik, nie przeglądarkę. */
+  attachmentId?: string;
+  /** Obraz `![…](…)` — na telefonie pokazany jako „🖼 podpis”. */
+  image?: boolean;
 }
 
 export interface MdListItem {
@@ -51,7 +56,7 @@ export function parseInline(text: string): MdSpan[] {
   const push = (span: MdSpan) => {
     if (!span.text) return;
     const last = out[out.length - 1];
-    const plain = (s: MdSpan) => !s.bold && !s.italic && !s.strike && !s.code && !s.href;
+    const plain = (s: MdSpan) => !s.bold && !s.italic && !s.strike && !s.code && !s.href && !s.attachmentId;
     if (last && plain(last) && plain(span)) last.text += span.text;
     else out.push(span);
   };
@@ -73,9 +78,15 @@ export function parseInline(text: string): MdSpan[] {
       if ((m = rest.match(/^`([^`]+)`/))) {
         flush();
         push({ ...style, code: true, text: m[1]! });
+      } else if ((m = rest.match(/^!\[((?:\\.|[^\]\\])*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/))) {
+        flush();
+        const attachmentId = attachmentRefId(m[2]!);
+        const alt = m[1]!.replace(/\\(.)/g, '$1').trim();
+        push({ ...style, image: true, text: `🖼 ${alt || 'obraz'}`, ...(attachmentId ? { attachmentId } : { href: m[2]! }) });
       } else if ((m = rest.match(/^\[([^\]]+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/))) {
         flush();
-        walk(m[1]!, { ...style, href: m[2]! });
+        const attachmentId = attachmentRefId(m[2]!);
+        walk(m[1]!, { ...style, ...(attachmentId ? { attachmentId } : { href: m[2]! }) });
       } else if ((m = rest.match(/^(\*\*|__)(?=\S)([\s\S]*?\S)\1/))) {
         flush();
         walk(m[2]!, { ...style, bold: true });

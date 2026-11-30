@@ -24,6 +24,8 @@ function Spans({ spans, style }: { spans: readonly MdSpan[]; style?: TextStyle }
             s.strike && styles.strike,
             s.code && [styles.code, { backgroundColor: p.border }],
             s.href ? { color: p.accent, textDecorationLine: 'underline' } : null,
+            // Plik z opisu (wklejony w webie) jest w sekcji „Załączniki” — tu tylko podpis.
+            s.attachmentId ? { color: p.muted } : null,
           ]}
         >
           {s.text}

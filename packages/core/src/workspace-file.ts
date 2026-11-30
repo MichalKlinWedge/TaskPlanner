@@ -390,6 +390,8 @@ export function workspaceImportPlan(file: WorkspaceFile, target: WorkspaceImport
   const tasks = parentsFirst(t.tasks).filter((task) => ids.has(task.list_id as string)) as WorkspaceFileRow[];
   const taskIds = new Map(tasks.map((task) => [task.id, newId(task.id)]));
   for (const [old, id] of taskIds) ids.set(old, id);
+  // Obrazy i pliki w opisach (`attachment:<id>`) wskazują na załączniki z nowymi id.
+  for (const a of t.attachments) if (taskIds.has(a.task_id as string)) ids.set(a.id, newId(a.id));
 
   // Tagi: własny o tej samej nazwie (dopuszczony w nowej przestrzeni) albo nowy, widoczny tylko w niej.
   const tagOps: BackupOp[] = [];

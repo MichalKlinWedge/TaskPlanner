@@ -1,6 +1,24 @@
 import { describe, expect, it } from 'vitest';
 
-import { attachmentPath, attachmentView, fileAttachmentPatch, fileProblem, findUrl, isUrlOnly, linkName, linkPreviewOps, normalizePreview, sharedText, storageFileName, withLinkOps } from '../attachments.ts';
+import {
+  appendAttachments,
+  attachmentInsertEdit,
+  attachmentMarkdown,
+  attachmentPath,
+  attachmentRefId,
+  attachmentView,
+  descriptionAttachmentIds,
+  fileAttachmentPatch,
+  fileProblem,
+  findUrl,
+  isUrlOnly,
+  linkName,
+  linkPreviewOps,
+  normalizePreview,
+  sharedText,
+  storageFileName,
+  withLinkOps,
+} from '../attachments.ts';
 import { formatBytes } from '../format.ts';
 import { AttachmentRow } from '../schemas/model.ts';
 
@@ -81,5 +99,44 @@ describe('link → zadanie', () => {
     ]);
     expect(linkPreviewOps(att, { id: 't1', title: 'Poczytać o kotach' }, preview)).toHaveLength(1);
     expect(linkPreviewOps(att, null, {})).toEqual([{ table: 'attachments', id: 'a1', patch: { preview: {} } }]);
+  });
+});
+
+describe('pliki w opisie (Ctrl+V / upuszczenie)', () => {
+  const A = '0190a000-0000-7000-8000-00000000000a';
+  const B = '0190a000-0000-7000-8000-00000000000b';
+  const png = { id: A, name: 'image.png', mime: 'image/png' };
+  const pdf = { id: B, name: 'Umowa [wersja 2].pdf', mime: 'application/pdf' };
+  const pdfRef = `[Umowa \\[wersja 2\\].pdf](attachment:${B})`;
+
+  it('obraz = `![nazwa bez rozszerzenia]`, inny plik = link z nazwą (nawiasy uciekają)', () => {
+    expect(attachmentMarkdown(png)).toBe(`![image](attachment:${A})`);
+    expect(attachmentMarkdown(pdf)).toBe(pdfRef);
+    expect(attachmentMarkdown({ id: A, name: '.png', mime: 'image/png' })).toBe(`![.png](attachment:${A})`);
+    expect(attachmentMarkdown({ id: A, name: 'zrzut\nekranu.webp', mime: 'image/webp' })).toBe(`![zrzut ekranu](attachment:${A})`);
+  });
+
+  it('id z adresu i z tekstu', () => {
+    expect(attachmentRefId(`attachment:${A.toUpperCase()}`)).toBe(A);
+    expect(attachmentRefId('attachment:abc')).toBeNull();
+    expect(attachmentRefId(`https://x.pl/attachment:${A}`)).toBeNull();
+    expect(attachmentRefId(null)).toBeNull();
+    expect(descriptionAttachmentIds(`a ![x](attachment:${A}) [y](attachment:${B}) ![z](attachment:${A}) attachment:${B}`)).toEqual([A, B]);
+    expect(descriptionAttachmentIds(null)).toEqual([]);
+  });
+
+  it('wstawienie w miejscu kursora: każdy plik w osobnej linii, nie skleja się z tekstem', () => {
+    const one = `![image](attachment:${A})`;
+    const two = `${one}\n${pdfRef}`;
+    expect(attachmentInsertEdit('', 0, 0, [png])).toEqual({ from: 0, to: 0, insert: one, selStart: one.length, selEnd: one.length });
+    expect(attachmentInsertEdit('ab\n', 3, 3, [png, pdf])).toEqual({ from: 3, to: 3, insert: two, selStart: 3 + two.length, selEnd: 3 + two.length });
+    // W środku słowa, zaznaczenie zastąpione.
+    expect(attachmentInsertEdit('abcd', 1, 3, [png])).toEqual({ from: 1, to: 3, insert: `\n${one}\n`, selStart: 2 + one.length, selEnd: 2 + one.length });
+    expect(attachmentInsertEdit('abc', 0, 0, [])).toMatchObject({ insert: '' });
+  });
+
+  it('dopisanie na końcu opisu (upuszczenie w podglądzie)', () => {
+    expect(appendAttachments('', [png])).toBe(`![image](attachment:${A})`);
+    expect(appendAttachments('Opis\n\n', [png])).toBe(`Opis\n\n![image](attachment:${A})`);
   });
 });

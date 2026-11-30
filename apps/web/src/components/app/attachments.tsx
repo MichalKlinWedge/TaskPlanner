@@ -11,6 +11,7 @@
 import {
   attachmentPath,
   attachmentView,
+  descriptionAttachmentIds,
   fileAttachmentPatch,
   fileProblem,
   formatBytes,
@@ -23,7 +24,7 @@ import {
   type ViewTask,
 } from "@taskplanner/core";
 import { createFileQueue, supabaseUploader, type FileQueue, type PendingFile, type TabStore } from "@taskplanner/sync";
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type ReactNode } from "react";
 
 import type { Attachment } from "@/lib/app-data";
 import { indexedDbFileStore } from "@/lib/file-store";
@@ -38,7 +39,8 @@ import { Button, Input } from "./ui";
 
 interface AttachmentsApi {
   pending: PendingFile[];
-  addFiles: (taskId: string, files: readonly File[]) => Promise<void>;
+  /** Pliki do kolejki; wynik = nowe załączniki (id, nazwa, typ) w kolejności `files`. */
+  addFiles: (taskId: string, files: readonly File[]) => Promise<{ id: string; name: string; mime: string }[]>;
   retry: (id: string) => void;
   discard: (id: string) => void;
   /** Adres do wyświetlenia: plik w kolejce (z IndexedDB) albo pobrany z Storage (pamięć podręczna). */
@@ -175,11 +177,14 @@ export function AttachmentsProvider({ store, userId, children }: { store: TabSto
   const api: AttachmentsApi = {
     pending,
     addFiles: async (taskId, files) => {
+      const added: { id: string; name: string; mime: string }[] = [];
       for (const file of files) {
-        const id = uuidv7();
-        await queue.enqueue({ id, taskId, storagePath: attachmentPath(userId, taskId, id, file.name), name: file.name, mime: file.type || "application/octet-stream", size: file.size }, file);
+        const entry = { id: uuidv7(), name: file.name, mime: file.type || "application/octet-stream" };
+        await queue.enqueue({ ...entry, taskId, storagePath: attachmentPath(userId, taskId, entry.id, file.name), size: file.size }, file);
+        added.push(entry);
       }
       void flush();
+      return added;
     },
     retry: (id) => void queue.retry(id).then(flush),
     discard: (id) => void queue.discard(id),
@@ -371,6 +376,41 @@ export function AttachmentsSummary({ taskId }: { taskId: string }) {
       {shown ? <PreviewDialog item={shown} onClose={() => setShown(null)} /> : null}
     </>
   );
+}
+
+/**
+ * Pliki z opisu (`attachment:<id>`) w podglądzie Markdown: `resolve` = adres do `<img>` (plik z kolejki
+ * albo z Storage / pamięci podręcznej, `null` = brak wiersza), `open` = okno podglądu (`dialog`),
+ * `key` zmienia się, gdy plik z opisu pojawi się lokalnie albo zniknie — podgląd rysuje się wtedy od nowa.
+ */
+export function useDescriptionFiles(markdown: string) {
+  const { data } = useAppEnv();
+  const api = useAttachments();
+  const [shown, setShown] = useState<Shown | null>(null);
+  const byId = useMemo(() => new Map([...data.attachments.values()].flat().filter((a) => a.kind === "file").map((a) => [a.id, a])), [data.attachments]);
+  const find = (id: string): Shown | null => {
+    const pending = api.pending.find((p) => p.id === id);
+    if (pending) return { id, storagePath: null, name: pending.name, mime: pending.mime };
+    const row = byId.get(id);
+    return row ? { id, storagePath: row.storagePath, name: row.name, mime: row.mime } : null;
+  };
+  const latest = useRef({ find, objectUrl: api.objectUrl });
+  useEffect(() => {
+    latest.current = { find, objectUrl: api.objectUrl };
+  });
+  const resolve = useCallback(async (id: string) => {
+    const item = latest.current.find(id);
+    return item ? latest.current.objectUrl(item) : null;
+  }, []);
+  const open = useCallback((id: string) => {
+    const item = latest.current.find(id);
+    if (item) setShown(item);
+  }, []);
+  const key = descriptionAttachmentIds(markdown)
+    .map((id) => `${id}:${api.pending.some((p) => p.id === id) ? "p" : byId.has(id) ? "f" : "-"}`)
+    .join(",");
+  const dialog = shown ? <PreviewDialog item={shown} onClose={() => setShown(null)} /> : null;
+  return { resolve, open, key, dialog };
 }
 
 /** Liczba załączników razem z plikami czekającymi na wysyłkę. */

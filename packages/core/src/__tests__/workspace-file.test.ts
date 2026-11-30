@@ -79,7 +79,7 @@ const sample = (): WorkspaceFile =>
       collaborators: [{ id: C, scope_id: ME, name: 'Jan Kowalski', email: 'jan@example.com', acronym: 'JK', archived_at: null, workspace_ids: null }],
       tasks: [
         task(T3, { parent_id: T2, derived_from: [T1, id(97)], created_by: ANNA }),
-        task(T2, { assignee_id: C, board_column_id: id(90), description_md: `Zob. [#](#/task/${T1})` }),
+        task(T2, { assignee_id: C, board_column_id: id(90), description_md: `Zob. [#](#/task/${T1}) ![skan](attachment:${FILE})` }),
         task(T1, { list_id: INBOX, recurrence: { mode: 'schedule', rrule: 'FREQ=DAILY', anchor: '2026-11-20' }, due_date: '2026-11-24' }),
       ],
       task_tags: [
@@ -211,12 +211,12 @@ describe('plan importu przestrzeni', () => {
     expect(planOf({ importId: id(501) }).workspaceId).not.toBe(plan.workspaceId);
   });
 
-  it('struktura: rodzic przed podzadaniem, zależność, „wynika z”, kolumna tablicy, link w opisie, cykl z historią', () => {
+  it('struktura: rodzic przed podzadaniem, zależność, „wynika z”, kolumna tablicy, link i obraz w opisie, cykl z historią', () => {
     const plan = planOf();
     const [t1, t2, t3] = [plan.byTitle('Zadanie 21'), plan.byTitle('Zadanie 22'), plan.byTitle('Zadanie 23')];
     expect(plan.of('tasks').indexOf(t2)).toBeLessThan(plan.of('tasks').indexOf(t3));
     expect(t3.patch).toMatchObject({ parent_id: t2.id, derived_from: [t1.id] });
-    expect(t2.patch).toMatchObject({ board_column_id: id(90), description_md: `Zob. [#](#/task/${t1.id})` });
+    expect(t2.patch).toMatchObject({ board_column_id: id(90), description_md: `Zob. [#](#/task/${t1.id}) ![skan](attachment:${plan.files[0]!.id})` });
     expect(plan.of('task_dependencies')[0]!.patch).toMatchObject({ predecessor_id: t1.id, successor_id: t2.id, lag_days: 1 });
     expect(plan.of('task_completions')[0]).toMatchObject({ id: completionId(t1.id, '2026-11-23'), patch: { task_id: t1.id } });
     expect(plan.of('lists').find((o) => o.patch.name === 'Remont')!.patch).toMatchObject({ scope_id: plan.workspaceId, guest_access: 'view', board_columns: [{ id: id(90), name: 'W toku' }] });

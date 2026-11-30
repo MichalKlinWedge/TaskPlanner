@@ -3,6 +3,17 @@ import { describe, expect, it } from 'vitest';
 import { markdownCheckboxLines, parseInline, parseMarkdown, spansText, toggleMarkdownCheckbox } from '../markdown.ts';
 
 describe('Markdown: tekst w linii', () => {
+  it('obrazy i pliki z załączników: podpis „🖼 …” i id pliku zamiast adresu', () => {
+    const A = '0190a000-0000-7000-8000-00000000000a';
+    expect(parseInline(`a ![zrzut \\[1\\]](attachment:${A}) [umowa.pdf](attachment:${A}) ![](https://x.pl/k.png)`)).toEqual([
+      { text: 'a ' },
+      { text: '🖼 zrzut [1]', image: true, attachmentId: A },
+      { text: ' ' },
+      { text: 'umowa.pdf', attachmentId: A },
+      { text: ' ' },
+      { text: '🖼 obraz', image: true, href: 'https://x.pl/k.png' },
+    ]);
+  });
   it('pogrubienie, kursywa, przekreślenie, kod, link', () => {
     expect(parseInline('a **b** *c* ~~d~~ `e` [f](https://x.pl)')).toEqual([
       { text: 'a ' },

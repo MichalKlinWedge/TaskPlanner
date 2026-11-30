@@ -4,6 +4,7 @@
  */
 import { formatBytes } from './format.ts';
 import { uuidv7 } from './ids.ts';
+import type { MarkdownTextEdit } from './markdown-edit.ts';
 import { AttachmentPreview, MAX_ATTACHMENT_BYTES } from './schemas/model.ts';
 import type { TaskOp } from './tasks.ts';
 
@@ -176,6 +177,66 @@ export function linkPreviewOps(attachment: { id: string; url: string }, task: { 
   const ops: TaskOp[] = [{ table: 'attachments', id: attachment.id, patch: { preview, ...(title && { name: title.slice(0, 255) }) } }];
   if (task && title && task.title.trim() === attachment.url) ops.push({ table: 'tasks', id: task.id, patch: { title } });
   return ops;
+}
+
+// ── Załączniki w opisie zadania (wklejone / upuszczone pliki) ─────────────────────────────────
+
+/**
+ * Odnośnik do załącznika w Markdown opisu: `attachment:<id>` — obraz `![nazwa](attachment:<id>)`,
+ * inny plik `[nazwa.pdf](attachment:<id>)`. Plik to zwykły wiersz `attachments` (kolejka plików,
+ * offline też), więc obraz widzi każdy, kto widzi zadanie; podgląd zamienia odnośnik na plik.
+ */
+export const ATTACHMENT_HREF_PREFIX = 'attachment:';
+
+export const attachmentHref = (id: string): string => `${ATTACHMENT_HREF_PREFIX}${id}`;
+
+const ATTACHMENT_HREF = /^attachment:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+
+/** Id załącznika z adresu `attachment:<id>`; inny adres → `null`. */
+export function attachmentRefId(href: string | null | undefined): string | null {
+  const match = ATTACHMENT_HREF.exec(href?.trim() ?? '');
+  return match ? match[1]!.toLowerCase() : null;
+}
+
+/** Id załączników, do których odsyła tekst (kolejność pierwszego wystąpienia, bez powtórzeń). */
+export function descriptionAttachmentIds(markdown: string | null | undefined): string[] {
+  const ids = [...(markdown ?? '').matchAll(/\]\(attachment:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\)/gi)].map((m) => m[1]!.toLowerCase());
+  return [...new Set(ids)];
+}
+
+/** Tekst w `[…]` Markdown: jedna linia, nawiasy kwadratowe i ukośnik odwrotny poprzedzone `\`. */
+const markdownLabel = (text: string) =>
+  text
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/[\\[\]]/g, '\\$&');
+
+/** Markdown odnośnika do pliku: obraz (podpis = nazwa bez rozszerzenia, jak w GitLabie) albo link z nazwą. */
+export function attachmentMarkdown(file: { id: string; name: string; mime: string | null }): string {
+  const href = attachmentHref(file.id);
+  if (attachmentView(file.mime) !== 'image') return `[${markdownLabel(file.name) || 'plik'}](${href})`;
+  const dot = file.name.lastIndexOf('.');
+  return `![${markdownLabel(dot > 0 ? file.name.slice(0, dot) : file.name) || 'obraz'}](${href})`;
+}
+
+/**
+ * Wstawienie odnośników do plików w miejsce zaznaczenia `from`–`to` (Ctrl+V / upuszczenie w polu opisu).
+ * Każdy plik w osobnej linii; w środku tekstu odnośniki dostają własne linie, żeby nie skleiły się ze słowami.
+ */
+export function attachmentInsertEdit(text: string, from: number, to: number, files: readonly { id: string; name: string; mime: string | null }[]): MarkdownTextEdit {
+  const refs = files.map(attachmentMarkdown).join('\n');
+  const before = from > 0 && text[from - 1] !== '\n' ? '\n' : '';
+  const after = to < text.length && text[to] !== '\n' ? '\n' : '';
+  const insert = files.length ? `${before}${refs}${after}` : '';
+  const caret = from + before.length + refs.length;
+  return { from, to, insert, selStart: caret, selEnd: caret };
+}
+
+/** Odnośniki do plików dopisane na końcu opisu (upuszczenie w podglądzie). */
+export function appendAttachments(text: string, files: readonly { id: string; name: string; mime: string | null }[]): string {
+  const refs = files.map(attachmentMarkdown).join('\n');
+  const body = text.trimEnd();
+  return body ? `${body}\n\n${refs}` : refs;
 }
 
 /** Limit miejsca na załączniki jednego konta — musi się zgadzać z `attachment_quota_bytes()` (migracja `*_v1x_attachment_quota.sql`). */
