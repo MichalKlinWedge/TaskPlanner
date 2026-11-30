@@ -9,7 +9,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
-import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -23,8 +22,8 @@ import org.json.JSONObject
 import java.util.concurrent.CopyOnWriteArraySet
 
 /**
- * Alarmy przypomnień: planowanie w AlarmManager, dzwonienie (powiadomienie z pełnoekranową intencją i dźwiękiem
- * alarmu w pętli), „Czekaj” i „Zakończ”. Wszystko poza zapisem ukończenia działa bez JS.
+ * Alarmy przypomnień: planowanie w AlarmManager, dzwonienie (powiadomienie z pełnoekranową intencją i jednym
+ * krótkim sygnałem „plumk”), „Czekaj” i „Zakończ”. Wszystko poza zapisem ukończenia działa bez JS.
  */
 object Alarms {
   const val FIRE = "expo.modules.taskalarm.FIRE"
@@ -37,12 +36,13 @@ object Alarms {
   const val EXTRA_ID = "id"
 
   // Dźwięku kanału nie da się zmienić po utworzeniu — zmiana = nowy identyfikator.
-  private const val RING_CHANNEL = "task-alarm"
+  private const val RING_CHANNEL = "task-alarm-plumk"
+  private val OLD_CHANNELS = listOf("task-alarm")
   private const val QUIET_CHANNEL = "task-alarm-quiet"
   private const val NOTIFICATION_ID = 7401
   private const val SNOOZE_PREFIX = "s_"
 
-  /** Tyle dzwoni bez odpowiedzi; potem zostaje ciche powiadomienie z tymi samymi przyciskami. */
+  /** Tyle plansza czeka na odpowiedź; potem zostaje ciche powiadomienie z tymi samymi przyciskami. */
   private const val RING_MS = 2 * 60_000L
 
   /** Otwarta plansza odświeża się po każdej zmianie listy dzwoniących. */
@@ -188,15 +188,16 @@ object Alarms {
     val ring = NotificationChannel(RING_CHANNEL, "Alarmy zadań", NotificationManager.IMPORTANCE_HIGH)
     ring.description = "Przypomnienia w trybie alarmu na cały ekran"
     ring.setSound(
-      RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
+      Uri.parse("android.resource://${context.packageName}/${R.raw.task_alarm_plumk}"),
       AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build(),
     )
     ring.enableVibration(true)
-    ring.vibrationPattern = longArrayOf(0, 600, 400, 600, 1000)
+    ring.vibrationPattern = longArrayOf(0, 250)
     ring.lockscreenVisibility = Notification.VISIBILITY_PUBLIC
     val quiet = NotificationChannel(QUIET_CHANNEL, "Alarmy bez odpowiedzi", NotificationManager.IMPORTANCE_LOW)
     quiet.lockscreenVisibility = Notification.VISIBILITY_PUBLIC
     manager(context).createNotificationChannels(listOf(ring, quiet))
+    OLD_CHANNELS.forEach { manager(context).deleteNotificationChannel(it) }
   }
 
   private fun notify(context: Context, entry: AlarmEntry) {
@@ -222,11 +223,9 @@ object Alarms {
       .addAction(0, "Edytuj", activity(context, EDIT, id))
       .addAction(0, "Czekaj ${entry.snoozeMin} min", broadcast(context, SNOOZE, id))
     if (!entry.quiet) builder.setFullScreenIntent(show, true)
-    val notification = builder.build()
-    // Dźwięk i wibracja w pętli, dopóki powiadomienie dzwoni.
-    if (!entry.quiet) notification.flags = notification.flags or Notification.FLAG_INSISTENT
+    // Sygnał i wibracja raz (bez FLAG_INSISTENT), dalej czeka plansza / powiadomienie.
     try {
-      manager(context).notify(id, NOTIFICATION_ID, notification)
+      manager(context).notify(id, NOTIFICATION_ID, builder.build())
     } catch (e: SecurityException) {
       // Bez zgody na powiadomienia nie ma czego pokazać (ustawienia mówią o tym wprost).
     }
