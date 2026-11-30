@@ -110,7 +110,7 @@ export interface ViewProps {
   toolbar?: ReactNode;
 }
 
-/** Nagłówek widoku: tytuł po lewej, przyciski widoku (`children`) w prawym górnym rogu obszaru treści (`tp-view-header`). */
+/** Nagłówek widoku: tytuł po lewej, przyciski widoku (`children`) wyrównane do prawej krawędzi kolumny treści. */
 function Header({ title, subtitle, badge, children }: { title: string; subtitle?: string; badge?: ListShareBadge | null; children?: ReactNode }) {
   return (
     <header className="tp-view-header mb-2 flex flex-wrap items-end gap-x-4 gap-y-2">
