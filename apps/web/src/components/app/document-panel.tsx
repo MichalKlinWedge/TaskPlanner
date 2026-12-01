@@ -27,21 +27,28 @@ import {
   folderTree,
   formatBytes,
   isOpen,
+  linkDocumentOps,
+  linkRoleProblem,
   linkVersionOp,
   moveDocumentsOps,
+  normalizeText,
   parseHttpUrl,
   plural,
   reopenDocumentOps,
+  requiredStatusOps,
   sha256Hex,
   shortDate,
   statusSatisfies,
   taskDocumentFromRow,
+  unlinkDocumentOps,
   versionLocked,
   type DocItem,
   type DocumentKind,
   type DocumentStatus,
   type FolderNode,
   type LocalDate,
+  type RequiredDocumentStatus,
+  type TaskDocLink,
   type TaskDocumentRole,
   type TaskOp,
   type ViewTask,
@@ -56,7 +63,7 @@ import { routeHash } from "@/lib/route";
 import { useAppEnv } from "./app-env";
 import { PreviewDialog, useAttachments } from "./attachments";
 import { DocumentHistory, EmailSection, RelationsSection } from "./document-extras";
-import { LockedSections, PanelSection } from "./panel-section";
+import { LockedSections, PanelSection, useSectionCollapsed } from "./panel-section";
 import { TaskItem, useTaskActions } from "./task-item";
 import { Field, PanelFrame, TitleField } from "./task-panel";
 import { Button, CommitInput, Input, inputClass, Select } from "./ui";
@@ -507,29 +514,125 @@ function DocumentDetails({ doc, docs, workspaceId }: { doc: DocItem; docs: Docum
 
 /**
  * „Powiązane zadania”: zadania, które dokumentu wymagają, tworzą go albo go dotyczą — pogrupowane wg roli, otwarte
- * przed zamkniętymi. Klik w zadanie otwiera je w panelu (w miejscu dokumentu). Powiązania dodaje się w panelu zadania.
+ * przed zamkniętymi. Klik w zadanie otwiera je w panelu (w miejscu dokumentu). „+ Powiąż” szuka zadań przestrzeni
+ * dokumentu (najpierw z jego projektu), które wolno Ci zmieniać; pod zadaniem — wymagany status i odłączenie.
  */
 function DocumentTasks({ doc }: { doc: DocItem }) {
   const { store, data, today } = useAppEnv();
+  const { run, notify } = useTaskActions();
   const rows = useLocalQuery<Row>(store, "select * from task_documents where document_id = ? and deleted_at is null", [doc.id], ["task_documents"]).rows;
   const links = useMemo(() => rows.map(taskDocumentFromRow), [rows]);
   const tasks = useMemo(() => new Map(data.tasks.map((t) => [t.id, t])), [data.tasks]);
-  const groups = ROLES.map((role) => {
+  const [adding, setAdding] = useState(false);
+  const [role, setRole] = useState<TaskDocumentRole>("requires");
+  const [query, setQuery] = useState("");
+  const [collapsed, toggleSection] = useSectionCollapsed("doc-tasks");
+
+  const groups = ROLES.map((r) => {
     const items = links
-      .filter((l) => l.role === role)
+      .filter((l) => l.role === r)
       .flatMap((link) => {
         const task = tasks.get(link.taskId);
         return task ? [{ link, task }] : [];
       });
     items.sort((a, b) => Number(!isOpen(a.task)) - Number(!isOpen(b.task)) || compareText(a.task.title, b.task.title));
-    return { role, items };
+    return { role: r, items };
   }).filter((g) => g.items.length);
   const hidden = links.filter((l) => !tasks.has(l.taskId)).length;
   const open = groups.reduce((n, g) => n + g.items.filter((i) => isOpen(i.task)).length, 0);
   const shown = links.length - hidden;
 
+  // Kandydaci: ta sama przestrzeń (TP004), lista z prawem edycji (powiązanie to wiersz zadania), bez anulowanych.
+  const linkable = useMemo(() => data.tasks.filter((t) => t.workspaceId === doc.workspaceId && t.status !== "cancelled" && listEditable(data, t.listId)), [data, doc.workspaceId]);
+  const taken = new Set(links.filter((l) => l.role === role).map((l) => l.taskId));
+  const needle = normalizeText(query.trim());
+  const candidates = linkable
+    .filter((t) => !taken.has(t.id) && !linkRoleProblem(t, role) && (!needle || normalizeText(t.title).includes(needle)))
+    .sort((a, b) => Number(b.listId === doc.listId) - Number(a.listId === doc.listId) || Number(!isOpen(a)) - Number(!isOpen(b)) || compareText(a.title, b.title))
+    .slice(0, 8);
+
+  const start = () => {
+    if (collapsed) toggleSection();
+    setAdding((a) => !a || collapsed);
+    setQuery("");
+  };
+  const link = (task: ViewTask) => {
+    try {
+      const made = linkDocumentOps({ task, documentId: doc.id, role, existing: links });
+      if (!made.ops.length) return notify(`„${task.title}” jest już powiązane w tej roli.`);
+      void run(made.ops, { text: `Powiązano „${task.title}” (${TASK_DOCUMENT_ROLE[role].label.toLowerCase()})`, undo: made.undo });
+      setQuery("");
+      setAdding(false);
+    } catch (e) {
+      notify(e instanceof Error ? e.message : String(e));
+    }
+  };
+
   return (
-    <PanelSection id="doc-tasks" title="Powiązane zadania" count={shown ? (open && open !== shown ? `${open} otwarte z ${shown}` : shown) : undefined} data-testid="doc-tasks">
+    <PanelSection
+      id="doc-tasks"
+      title="Powiązane zadania"
+      count={shown ? (open && open !== shown ? `${open} otwarte z ${shown}` : shown) : undefined}
+      data-testid="doc-tasks"
+      actions={
+        linkable.length ? (
+          <Button className="px-2 py-0.5 text-xs" onClick={start} data-testid="doc-task-link">
+            + Powiąż
+          </Button>
+        ) : null
+      }
+    >
+      {adding && !collapsed ? (
+        <div className="mb-2 flex flex-col gap-2" data-testid="doc-task-form">
+          <div className="flex flex-wrap items-center gap-2">
+            <Select aria-label="Rola zadania wobec dokumentu" value={role} onChange={(e) => setRole(e.target.value as TaskDocumentRole)} className="py-1 text-xs">
+              {ROLES.map((r) => (
+                <option key={r} value={r} title={TASK_DOCUMENT_ROLE[r].hint}>
+                  {TASK_DOCUMENT_ROLE[r].label}
+                </option>
+              ))}
+            </Select>
+            <Input
+              autoFocus
+              value={query}
+              placeholder="Szukaj zadania w przestrzeni…"
+              aria-label="Szukaj zadania do powiązania"
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  e.stopPropagation();
+                  setAdding(false);
+                } else if (e.key === "Enter") {
+                  e.preventDefault();
+                  if (candidates[0]) link(candidates[0]);
+                }
+              }}
+              className="min-w-0 flex-1"
+            />
+            <Button kind="ghost" className="px-2 py-1 text-xs" onClick={() => setAdding(false)}>
+              Anuluj
+            </Button>
+          </div>
+          <p className="text-xs text-[var(--muted)]">{TASK_DOCUMENT_ROLE[role].hint}</p>
+          {candidates.length ? (
+            <ul className="rounded-md border border-[var(--line)] text-sm" aria-label="Zadania do powiązania">
+              {candidates.map((t) => (
+                <li key={t.id}>
+                  <button type="button" onClick={() => link(t)} className="flex w-full items-baseline gap-2 px-2 py-1 text-left hover:bg-[var(--hover)]">
+                    <span className={`min-w-0 flex-1 truncate ${isOpen(t) ? "" : "text-[var(--muted)] line-through"}`}>{t.title}</span>
+                    <span className="shrink-0 truncate text-xs text-[var(--muted)]">
+                      {t.listId === doc.listId ? "" : (data.lists.find((l) => l.id === t.listId)?.name ?? "")}
+                      {t.dueDate ? ` ${shortDate(t.dueDate)}` : ""}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-xs text-[var(--muted)]">{needle ? "Brak pasujących zadań w tej przestrzeni." : "Brak zadań, które można powiązać w tej roli."}</p>
+          )}
+        </div>
+      ) : null}
       {groups.length ? (
         <div className="flex flex-col gap-2">
           {groups.map((g) => (
@@ -538,15 +641,15 @@ function DocumentTasks({ doc }: { doc: DocItem }) {
                 {TASK_DOCUMENT_ROLE[g.role].label}
               </h3>
               <ul>
-                {g.items.map(({ link, task }) => (
-                  <RelatedTask key={link.id} task={task} today={today} note={link.role === "requires" ? requirement(doc.status, link.requiredStatus ?? "ready", link.waivedAt) : null} />
+                {g.items.map(({ link: l, task }) => (
+                  <RelatedTask key={l.id} link={l} task={task} doc={doc} today={today} editable={listEditable(data, task.listId)} />
                 ))}
               </ul>
             </div>
           ))}
         </div>
-      ) : (
-        <p className="text-xs text-[var(--muted)]">{hidden ? "" : "Żadne zadanie nie wymaga, nie tworzy ani nie dotyczy tego dokumentu. Powiązanie dodasz w panelu zadania, w sekcji „Dokumenty”."}</p>
+      ) : adding || hidden ? null : (
+        <p className="text-xs text-[var(--muted)]">Żadne zadanie nie wymaga, nie tworzy ani nie dotyczy tego dokumentu.{linkable.length ? " „+ Powiąż” doda zadanie." : ""}</p>
       )}
       {hidden ? (
         <p className="mt-1 text-xs text-[var(--muted)]">
@@ -557,21 +660,51 @@ function DocumentTasks({ doc }: { doc: DocItem }) {
   );
 }
 
-/** Wiersz zadania jak w listach (`TaskItem`: odhaczanie, klik otwiera panel) + przy „wymaga” — czy dokument wystarcza. */
-function RelatedTask({ task, today, note }: { task: ViewTask; today: LocalDate; note: { text: string; ok: boolean } | null }) {
+/**
+ * Wiersz zadania jak w listach (`TaskItem`: odhaczanie, klik otwiera panel), pod nim przy „wymaga” — czy dokument
+ * wystarcza i wymagany status, oraz odłączenie (tylko z prawem edycji listy zadania).
+ */
+function RelatedTask({ link, task, doc, today, editable }: { link: TaskDocLink; task: ViewTask; doc: DocItem; today: LocalDate; editable: boolean }) {
+  const { run } = useTaskActions();
+  const note = link.role === "requires" ? requirement(doc.status, link.requiredStatus ?? "ready", link.waivedAt) : null;
+  if (!note && !editable) return <TaskItem task={task} today={today} />;
+  const unlink = () => {
+    const made = unlinkDocumentOps(link);
+    void run(made.ops, { text: `Odłączono „${task.title}” od dokumentu`, undo: made.undo });
+  };
   return (
     <>
       <TaskItem task={task} today={today} />
-      {note ? (
-        <li className={`pb-1 pl-9 text-xs ${note.ok ? "text-[var(--muted)]" : "text-[var(--danger)]"}`} aria-label={`Wymaganie: ${note.text}`}>
-          {note.text}
-        </li>
-      ) : null}
+      <li className="flex flex-wrap items-center gap-2 pb-1 pl-9 text-xs" data-testid="doc-task-link-row">
+        {note ? <span className={note.ok ? "text-[var(--muted)]" : "text-[var(--danger)]"}>{note.text}</span> : null}
+        {note && editable ? (
+          <Select
+            aria-label={`Wymagany status dla „${task.title}”`}
+            value={link.requiredStatus ?? "ready"}
+            onChange={(e) => {
+              const made = requiredStatusOps(link, e.target.value as RequiredDocumentStatus);
+              if (made.ops.length) void run(made.ops, { text: `Wymagany status: ${REQUIRED_DOCUMENT_STATUS[e.target.value as RequiredDocumentStatus]}`, undo: made.undo });
+            }}
+            className="w-auto py-0 text-xs"
+          >
+            {(Object.keys(REQUIRED_DOCUMENT_STATUS) as RequiredDocumentStatus[]).map((s) => (
+              <option key={s} value={s}>
+                {REQUIRED_DOCUMENT_STATUS[s]}
+              </option>
+            ))}
+          </Select>
+        ) : null}
+        {editable ? (
+          <button type="button" onClick={unlink} className="ml-auto text-[var(--muted)] hover:text-[var(--danger)]" title="Odłącz zadanie od dokumentu (zadanie zostaje)" aria-label={`Odłącz „${task.title}”`}>
+            ✕ odłącz
+          </button>
+        ) : null}
+      </li>
     </>
   );
 }
 
-function requirement(status: DocumentStatus, required: keyof typeof REQUIRED_DOCUMENT_STATUS, waivedAt: string | null): { text: string; ok: boolean } {
+function requirement(status: DocumentStatus, required: RequiredDocumentStatus, waivedAt: string | null): { text: string; ok: boolean } {
   const need = `wymagany status: ${REQUIRED_DOCUMENT_STATUS[required]}`;
   if (statusSatisfies(status, required)) return { text: `✓ ${need}`, ok: true };
   if (waivedAt) return { text: `${need} · ukończono mimo braku`, ok: true };
