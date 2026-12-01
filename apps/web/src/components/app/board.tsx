@@ -23,7 +23,7 @@ import { QuickAdd } from "./quick-add";
 import { TAG_CHIP, tagChipStyle } from "./tag-chip";
 import { SortControls, type SortChoice } from "./sort-controls";
 import { DoneCircle, useTaskActions } from "./task-item";
-import { Button, Input, Select } from "./ui";
+import { Button, EyeIcon, Input, Select } from "./ui";
 
 /** Ile kart kolumna rysuje od razu (PoC-5: ~400 sortowalnych kart = 150–184 ms na starcie przeciągania). */
 const PAGE = 40;
@@ -66,7 +66,7 @@ interface ColumnEdit {
 const KEYBOARD_CODES = { start: ["Space"], cancel: ["Escape"], end: ["Space", "Enter"] };
 
 const Card = memo(function Card({ task, column, by, today, tags, listName, parentTitle, progress }: { task: ViewTask; column: string; by: BoardBy; today: LocalDate; tags: readonly { id: string; name: string; color: string | null }[]; listName?: string; parentTitle?: string; progress?: { done: number; total: number } }) {
-  const { openTask, select, selectedIds, data } = useAppEnv();
+  const { openTask, openTaskId, openTaskMode, select, selectedIds, data } = useAppEnv();
   const { toggle } = useTaskActions();
   // Karta listy „tylko podgląd” nie daje się chwycić, ale zostaje miejscem upuszczenia innych.
   const readOnly = !listEditable(data, task.listId);
@@ -95,7 +95,7 @@ const Card = memo(function Card({ task, column, by, today, tags, listName, paren
         select(task.id);
         openTask(task.id);
       }}
-      className={`${readOnly ? "cursor-pointer" : "cursor-grab"} rounded-md border border-l-4 border-[var(--line)] bg-[var(--surface)] px-2.5 py-2 text-sm shadow-sm ${isDragging ? "opacity-40" : ""} ${selectedIds.has(task.id) ? "ring-2 ring-[var(--accent)]" : ""}`}
+      className={`group/card ${readOnly ? "cursor-pointer" : "cursor-grab"} rounded-md border border-l-4 border-[var(--line)] bg-[var(--surface)] px-2.5 py-2 text-sm shadow-sm ${isDragging ? "opacity-40" : ""} ${selectedIds.has(task.id) ? "ring-2 ring-[var(--accent)]" : ""}`}
     >
       <div className="flex items-start gap-2">
         {/* Spacja / Enter na kółku odhacza, a nie podnosi karty. */}
@@ -104,6 +104,24 @@ const Card = memo(function Card({ task, column, by, today, tags, listName, paren
         </span>
         <div className={`min-w-0 flex-1 break-words ${task.status === "done" ? "text-[var(--muted)] line-through" : ""}`}>{task.title}</div>
         <PeopleBadges task={task} className="mt-px" />
+        {/* Podgląd jak na listach; klik, wciśnięcie i klawisze nie dochodzą do karty (otwarcie do edycji, przeciąganie). */}
+        <button
+          type="button"
+          aria-label={`Podgląd zadania „${task.title}”`}
+          title="Podgląd zadania"
+          aria-pressed={openTaskId === task.id && openTaskMode === "preview"}
+          onPointerDown={(e) => e.stopPropagation()}
+          onKeyDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            select(task.id);
+            openTask(task.id, "preview");
+          }}
+          className="flex h-5 shrink-0 items-center rounded px-1 text-[var(--muted)] opacity-50 group-hover/card:opacity-100 hover:bg-[var(--hover)] hover:text-[var(--accent)] focus:opacity-100 aria-pressed:text-[var(--accent)] aria-pressed:opacity-100"
+          data-testid="board-preview-open"
+        >
+          <EyeIcon />
+        </button>
       </div>
       <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[var(--muted)]">
         {task.dueDate ? <span className={overdue ? "font-medium text-[var(--danger)]" : ""}>{relativeDay(task.dueDate, today)}{task.dueTime ? ` ${task.dueTime}` : ""}</span> : null}

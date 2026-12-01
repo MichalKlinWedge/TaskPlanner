@@ -72,6 +72,17 @@ body {
 .tp-calendar .fc-event.tp-task {
   border-left-width: 4px;
 }
+/* Oko podglądu w bloku zadania (`TaskBlockContent`): w kolorze tekstu bloku, wyraźne po najechaniu. */
+.tp-calendar .tp-calendar-eye {
+  opacity: 0.55;
+}
+.tp-calendar .fc-event:hover .tp-calendar-eye,
+.tp-calendar .tp-calendar-eye[aria-pressed="true"] {
+  opacity: 1;
+}
+.tp-calendar .tp-calendar-eye:hover {
+  background: color-mix(in srgb, currentColor 18%, transparent);
+}
 /* Nawyki z porą: do odczytu, zielona ramka (kolor nawyków). */
 .tp-calendar .fc-event.tp-habit {
   border-width: 1px 1px 1px 4px;

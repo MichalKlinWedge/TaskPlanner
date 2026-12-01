@@ -1,4 +1,5 @@
 [
+  {"version":"0.49.20.0","kind":"w","date":"2026-12-01","title":"Kalendarz i tablica: ikona oka otwiera podgląd zadania, jak na listach"},
   {"version":"0.49.19.1","kind":"z","date":"2026-12-01","title":"Podgląd zadania pokazuje komentarze sformatowane z Markdown"},
   {"version":"0.49.19.0","kind":"w","date":"2026-12-01","title":"„Bez terminu”: filtr „Listy” — wybór list i projektów, z których widok pokazuje zadania"},
   {"version":"0.49.18.0","kind":"w","date":"2026-12-01","title":"Tablica: przełącznik „Podzadania” — podzadania jako osobne karty"},

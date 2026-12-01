@@ -17,7 +17,7 @@
  * „teraz” to zegar ścienny strefy z ustawień.
  */
 import plLocale from "@fullcalendar/core/locales/pl";
-import type { CalendarOptions, DatesSetArg, DurationInput, EventClickArg, EventDropArg, EventInput } from "@fullcalendar/core";
+import type { CalendarOptions, DatesSetArg, DurationInput, EventClickArg, EventContentArg, EventDropArg, EventInput } from "@fullcalendar/core";
 import dayGridPlugin from "@fullcalendar/daygrid";
 import interactionPlugin, { Draggable, type DateClickArg, type DropArg, type EventDragStopArg, type EventResizeDoneArg } from "@fullcalendar/interaction";
 import FullCalendar from "@fullcalendar/react";
@@ -62,7 +62,7 @@ import { blockTextColor, CalendarSources, listColor, readCalendarHidden, storeCa
 import { FilterBar, type Field as FilterField } from "./filter-bar";
 import { keyForTaskPanel } from "./full-view";
 import { useTaskActions } from "./task-item";
-import { Select } from "./ui";
+import { EyeIcon, Select } from "./ui";
 
 type CalendarView = "timeGridDay" | "timeGridWeek" | "dayGridMonth";
 
@@ -121,6 +121,52 @@ const pick = (all: Record<string, unknown>, keys: string[]) => Object.fromEntrie
 /** Otwarte okienko kalendarza: menu bloku zadania albo szczegóły wydarzenia zewnętrznego. */
 type Popup = { kind: "task"; taskId: string; allDay: boolean; editable: boolean; anchor: PopupAnchor; el: HTMLElement } | { kind: "event"; eventId: string; anchor: PopupAnchor; el: HTMLElement };
 
+/**
+ * Treść bloku zadania: to samo co domyślna FullCalendar (godzina + tytuł; w miesiącu kropka przy zadaniu
+ * z godziną) i po prawej oko podglądu jak na listach. Klik w oko obsługuje `eventClick` (`data-tp-preview`) —
+ * FullCalendar słucha na swoim elemencie, więc `stopPropagation` z Reacta przyszedłby za późno.
+ */
+function TaskBlockContent({ arg, pressed }: { arg: EventContentArg; pressed: boolean }) {
+  const dot = arg.view.type === "dayGridMonth" && !arg.event.allDay;
+  const title = arg.event.title || " ";
+  // Wąski blok (np. tydzień przy otwartym panelu zadania) — bez oka, żeby zostało miejsce na tytuł.
+  const eye = (narrow: boolean) => (
+    <span
+      role="button"
+      aria-label={`Podgląd zadania „${arg.event.title}”`}
+      title="Podgląd zadania"
+      aria-pressed={pressed}
+      data-tp-preview=""
+      data-testid="calendar-preview"
+      className={`tp-calendar-eye h-4 shrink-0 cursor-pointer items-center self-start rounded px-0.5 ${narrow ? "hidden @[5rem]:flex" : "flex"}`}
+    >
+      <EyeIcon className="h-3.5 w-3.5" />
+    </span>
+  );
+  if (dot)
+    return (
+      <>
+        <div className="fc-daygrid-event-dot" style={{ borderColor: arg.borderColor || arg.backgroundColor }} />
+        {arg.timeText ? <div className="fc-event-time">{arg.timeText}</div> : null}
+        <div className="fc-event-title">{title}</div>
+        {eye(false)}
+      </>
+    );
+  return (
+    <div className="@container h-full min-w-0">
+      <div className="flex h-full min-w-0 items-start">
+        <div className="fc-event-main-frame min-w-0 flex-1">
+          {arg.timeText ? <div className="fc-event-time">{arg.timeText}</div> : null}
+          <div className="fc-event-title-container">
+            <div className="fc-event-title fc-sticky">{title}</div>
+          </div>
+        </div>
+        {eye(true)}
+      </div>
+    </div>
+  );
+}
+
 const PANEL_SOURCES = (data: AppData) => ["today", "inbox", "none", ...data.savedFilters.map((f) => `filter:${f.id}`)];
 
 /** Źródło panelu: „Dziś i zaległe”, Inbox, „Bez terminu” albo zapisany filtr (`filter:<id>`) — core `calendarPanelTasks`. */
@@ -140,7 +186,7 @@ const HeldCalendar = memo(
 );
 
 export function CalendarScreen({ data, ctx, settings, onAdd }: { data: AppData; ctx: ViewContext; settings: ProfileSettings; onAdd: (slot: QuickAddSlot) => void }) {
-  const { openTask, openTaskId, select, store } = useAppEnv();
+  const { openTask, openTaskId, openTaskMode, select, store } = useAppEnv();
   const [, navigate] = useRoute();
   const { run } = useTaskActions();
   const [view, setView] = useState<CalendarView>(readView);
@@ -424,7 +470,12 @@ export function CalendarScreen({ data, ctx, settings, onAdd }: { data: AppData; 
     const eventId = info.event.extendedProps.eventId as string | null;
     if (eventId) return setPopup({ kind: "event", eventId, anchor: rectAnchor(info.el), el: info.el });
     const id = info.event.extendedProps.taskId as string | null;
-    if (id) openFromCalendar(id);
+    if (!id) return;
+    if (info.jsEvent.target instanceof Element && info.jsEvent.target.closest("[data-tp-preview]")) {
+      select(id);
+      return openTask(id, "preview");
+    }
+    openFromCalendar(id);
   };
 
   // Puste miejsce: wiersz siatki pod kursorem; wiersz „cały dzień” i miesiąc — sam dzień.
@@ -586,6 +637,10 @@ export function CalendarScreen({ data, ctx, settings, onAdd }: { data: AppData; 
             eventResizeStop: release,
             eventClick: onClick,
             dateClick: onDateClick,
+            eventContent: (arg) => {
+              const taskId = arg.event.extendedProps.taskId as string | null;
+              return taskId ? <TaskBlockContent arg={arg} pressed={openTaskId === taskId && openTaskMode === "preview"} /> : true;
+            },
             eventDidMount: (info) => {
               const { hint, taskId, eventId } = info.event.extendedProps as { hint: string | null; taskId: string | null; eventId: string | null };
               const menu = taskId ? "Prawy przycisk, Shift+F10 — menu bloku" : eventId ? "Klik — szczegóły" : null;
