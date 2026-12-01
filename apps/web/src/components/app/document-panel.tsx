@@ -64,6 +64,7 @@ import { useAppEnv } from "./app-env";
 import { PreviewDialog, useAttachments } from "./attachments";
 import { DocumentHistory, EmailSection, RelationsSection } from "./document-extras";
 import { LockedSections, PanelSection, useSectionCollapsed } from "./panel-section";
+import { QuickAdd } from "./quick-add";
 import { TaskItem, useTaskActions } from "./task-item";
 import { Field, PanelFrame, TitleField } from "./task-panel";
 import { Button, CommitInput, Input, inputClass, Select } from "./ui";
@@ -515,7 +516,9 @@ function DocumentDetails({ doc, docs, workspaceId }: { doc: DocItem; docs: Docum
 /**
  * „Powiązane zadania”: zadania, które dokumentu wymagają, tworzą go albo go dotyczą — pogrupowane wg roli, otwarte
  * przed zamkniętymi. Klik w zadanie otwiera je w panelu (w miejscu dokumentu). „+ Powiąż” szuka zadań przestrzeni
- * dokumentu (najpierw z jego projektu), które wolno Ci zmieniać; pod zadaniem — wymagany status i odłączenie.
+ * dokumentu (najpierw z jego projektu), które wolno Ci zmieniać; „+ Nowe” dodaje zadanie (składnia szybkiego dodawania)
+ * do projektu dokumentu — dokument przestrzeni: do jej Inboxu — od razu powiązane; pod zadaniem — wymagany status
+ * i odłączenie.
  */
 function DocumentTasks({ doc }: { doc: DocItem }) {
   const { store, data, today } = useAppEnv();
@@ -523,7 +526,7 @@ function DocumentTasks({ doc }: { doc: DocItem }) {
   const rows = useLocalQuery<Row>(store, "select * from task_documents where document_id = ? and deleted_at is null", [doc.id], ["task_documents"]).rows;
   const links = useMemo(() => rows.map(taskDocumentFromRow), [rows]);
   const tasks = useMemo(() => new Map(data.tasks.map((t) => [t.id, t])), [data.tasks]);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState<null | "link" | "new">(null);
   const [role, setRole] = useState<TaskDocumentRole>("requires");
   const [query, setQuery] = useState("");
   const [collapsed, toggleSection] = useSectionCollapsed("doc-tasks");
@@ -551,10 +554,27 @@ function DocumentTasks({ doc }: { doc: DocItem }) {
     .sort((a, b) => Number(b.listId === doc.listId) - Number(a.listId === doc.listId) || Number(!isOpen(a)) - Number(!isOpen(b)) || compareText(a.title, b.title))
     .slice(0, 8);
 
-  const start = () => {
+  // Nowe zadanie: projekt dokumentu, a dokument z folderu przestrzeni — Inbox tej przestrzeni.
+  const newListId = doc.listId ?? data.lists.find((l) => l.kind === "inbox" && l.workspaceId === doc.workspaceId)?.id;
+  const canCreate = !!newListId && listEditable(data, newListId);
+  const skipped = useRef<string | null>(null);
+
+  const start = (mode: "link" | "new") => {
     if (collapsed) toggleSection();
-    setAdding((a) => !a || collapsed);
+    setAdding((a) => (a === mode && !collapsed ? null : mode));
     setQuery("");
+  };
+  /** Powiązanie dodawanego zadania — w tym samym zapisie co zadanie (jedno „Cofnij”). */
+  const linkNew = ({ taskId, listId, task }: { taskId: string; listId: string; task: Record<string, unknown> }) => {
+    if (data.lists.find((l) => l.id === listId)?.workspaceId !== doc.workspaceId) {
+      skipped.current = "Zadanie trafiło do innej przestrzeni — nie powiązano go z dokumentem.";
+      return { ops: [], undo: [] };
+    }
+    const target = { id: taskId, kind: typeof task.kind === "string" ? task.kind : "task", recurrence: task.recurrence ?? null };
+    // Zadanie z powtarzaniem może tylko „dotyczyć” dokumentu.
+    const fits = !linkRoleProblem(target, role);
+    if (!fits) skipped.current = `Zadanie z powtarzaniem powiązano jako „${TASK_DOCUMENT_ROLE.reference.label}”.`;
+    return linkDocumentOps({ task: target, documentId: doc.id, role: fits ? role : "reference" });
   };
   const link = (task: ViewTask) => {
     try {
@@ -562,7 +582,7 @@ function DocumentTasks({ doc }: { doc: DocItem }) {
       if (!made.ops.length) return notify(`„${task.title}” jest już powiązane w tej roli.`);
       void run(made.ops, { text: `Powiązano „${task.title}” (${TASK_DOCUMENT_ROLE[role].label.toLowerCase()})`, undo: made.undo });
       setQuery("");
-      setAdding(false);
+      setAdding(null);
     } catch (e) {
       notify(e instanceof Error ? e.message : String(e));
     }
@@ -575,11 +595,23 @@ function DocumentTasks({ doc }: { doc: DocItem }) {
       count={shown ? (open && open !== shown ? `${open} otwarte z ${shown}` : shown) : undefined}
       data-testid="doc-tasks"
       actions={
-        linkable.length ? (
-          <Button className="px-2 py-0.5 text-xs" onClick={start} data-testid="doc-task-link">
-            + Powiąż
-          </Button>
-        ) : null
+        <>
+          {linkable.length ? (
+            <Button className="px-2 py-0.5 text-xs" onClick={() => start("link")} data-testid="doc-task-link">
+              + Powiąż
+            </Button>
+          ) : null}
+          {canCreate ? (
+            <Button
+              className="px-2 py-0.5 text-xs"
+              onClick={() => start("new")}
+              title={`Nowe zadanie w „${data.lists.find((l) => l.id === newListId)?.name ?? ""}”, od razu powiązane z dokumentem`}
+              data-testid="doc-task-new"
+            >
+              + Nowe
+            </Button>
+          ) : null}
+        </>
       }
     >
       {adding && !collapsed ? (
@@ -592,44 +624,67 @@ function DocumentTasks({ doc }: { doc: DocItem }) {
                 </option>
               ))}
             </Select>
-            <Input
-              autoFocus
-              value={query}
-              placeholder="Szukaj zadania w przestrzeni…"
-              aria-label="Szukaj zadania do powiązania"
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Escape") {
-                  e.stopPropagation();
-                  setAdding(false);
-                } else if (e.key === "Enter") {
-                  e.preventDefault();
-                  if (candidates[0]) link(candidates[0]);
-                }
-              }}
-              className="min-w-0 flex-1"
-            />
-            <Button kind="ghost" className="px-2 py-1 text-xs" onClick={() => setAdding(false)}>
+            {adding === "link" ? (
+              <Input
+                autoFocus
+                value={query}
+                placeholder="Szukaj zadania w przestrzeni…"
+                aria-label="Szukaj zadania do powiązania"
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    e.stopPropagation();
+                    setAdding(null);
+                  } else if (e.key === "Enter") {
+                    e.preventDefault();
+                    if (candidates[0]) link(candidates[0]);
+                  }
+                }}
+                className="min-w-0 flex-1"
+              />
+            ) : (
+              <span className="flex-1 text-xs text-[var(--muted)]">{TASK_DOCUMENT_ROLE[role].hint}</span>
+            )}
+            <Button kind="ghost" className="px-2 py-1 text-xs" onClick={() => setAdding(null)}>
               Anuluj
             </Button>
           </div>
-          <p className="text-xs text-[var(--muted)]">{TASK_DOCUMENT_ROLE[role].hint}</p>
-          {candidates.length ? (
-            <ul className="rounded-md border border-[var(--line)] text-sm" aria-label="Zadania do powiązania">
-              {candidates.map((t) => (
-                <li key={t.id}>
-                  <button type="button" onClick={() => link(t)} className="flex w-full items-baseline gap-2 px-2 py-1 text-left hover:bg-[var(--hover)]">
-                    <span className={`min-w-0 flex-1 truncate ${isOpen(t) ? "" : "text-[var(--muted)] line-through"}`}>{t.title}</span>
-                    <span className="shrink-0 truncate text-xs text-[var(--muted)]">
-                      {t.listId === doc.listId ? "" : (data.lists.find((l) => l.id === t.listId)?.name ?? "")}
-                      {t.dueDate ? ` ${shortDate(t.dueDate)}` : ""}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
+          {adding === "new" ? (
+            <div className="-my-2" data-testid="doc-task-new-form">
+              <QuickAdd
+                listId={newListId}
+                placeholder="Nowe zadanie powiązane z dokumentem"
+                autoFocus
+                extraOps={linkNew}
+                onAdded={(more) => {
+                  if (skipped.current) notify(skipped.current);
+                  skipped.current = null;
+                  if (!more) setAdding(null);
+                }}
+                onCancel={() => setAdding(null)}
+              />
+            </div>
           ) : (
-            <p className="text-xs text-[var(--muted)]">{needle ? "Brak pasujących zadań w tej przestrzeni." : "Brak zadań, które można powiązać w tej roli."}</p>
+            <>
+              <p className="text-xs text-[var(--muted)]">{TASK_DOCUMENT_ROLE[role].hint}</p>
+              {candidates.length ? (
+                <ul className="rounded-md border border-[var(--line)] text-sm" aria-label="Zadania do powiązania">
+                  {candidates.map((t) => (
+                    <li key={t.id}>
+                      <button type="button" onClick={() => link(t)} className="flex w-full items-baseline gap-2 px-2 py-1 text-left hover:bg-[var(--hover)]">
+                        <span className={`min-w-0 flex-1 truncate ${isOpen(t) ? "" : "text-[var(--muted)] line-through"}`}>{t.title}</span>
+                        <span className="shrink-0 truncate text-xs text-[var(--muted)]">
+                          {t.listId === doc.listId ? "" : (data.lists.find((l) => l.id === t.listId)?.name ?? "")}
+                          {t.dueDate ? ` ${shortDate(t.dueDate)}` : ""}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-xs text-[var(--muted)]">{needle ? "Brak pasujących zadań w tej przestrzeni." : "Brak zadań, które można powiązać w tej roli."}</p>
+              )}
+            </>
           )}
         </div>
       ) : null}
@@ -649,7 +704,9 @@ function DocumentTasks({ doc }: { doc: DocItem }) {
           ))}
         </div>
       ) : adding || hidden ? null : (
-        <p className="text-xs text-[var(--muted)]">Żadne zadanie nie wymaga, nie tworzy ani nie dotyczy tego dokumentu.{linkable.length ? " „+ Powiąż” doda zadanie." : ""}</p>
+        <p className="text-xs text-[var(--muted)]">
+          Żadne zadanie nie wymaga, nie tworzy ani nie dotyczy tego dokumentu.{linkable.length || canCreate ? " Dodasz je przyciskiem „+ Powiąż” albo „+ Nowe”." : ""}
+        </p>
       )}
       {hidden ? (
         <p className="mt-1 text-xs text-[var(--muted)]">

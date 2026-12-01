@@ -52,9 +52,11 @@ export interface QuickAddProps {
   clip?: WebClip;
   /** Pola opisu (pierwsze zadanie), terminu i godziny widoczne od razu (okno `Q`). */
   details?: boolean;
+  /** Dodatkowe operacje dla każdego dodanego zadania (np. powiązanie z dokumentem) — w tym samym zapisie i „Cofnij”. */
+  extraOps?: (added: { taskId: string; listId: string; task: Record<string, unknown> }) => { ops: TaskOp[]; undo: TaskOp[] };
 }
 
-export function QuickAdd({ listId, dueDate, slot, parent, defaults, placeholder = "Dodaj zadanie", autoFocus, onAdded, onCancel, initialText, link: sharedLink, clip: initialClip, details }: QuickAddProps) {
+export function QuickAdd({ listId, dueDate, slot, parent, defaults, placeholder = "Dodaj zadanie", autoFocus, onAdded, onCancel, initialText, link: sharedLink, clip: initialClip, details, extraOps }: QuickAddProps) {
   const { data, userId, timeZone, today, workspaceId } = useAppEnv();
   const { run, notify } = useTaskActions();
   const [text, setText] = useState(initialText ?? "");
@@ -109,6 +111,7 @@ export function QuickAdd({ listId, dueDate, slot, parent, defaults, placeholder 
   const add = async (lines: string[], more: boolean) => {
     if (!defaultListId) return notify("Brak listy docelowej — utwórz przestrzeń w „Przestrzenie i listy”.");
     const ops: TaskOp[] = [];
+    const extraUndo: TaskOp[] = [];
     const added: { taskId: string; listId: string }[] = [];
     // Kolejne zadania z jednego wklejenia idą po sobie: klucz kolejności z poprzedniego.
     const keys = new Map<string, string>();
@@ -125,13 +128,18 @@ export function QuickAdd({ listId, dueDate, slot, parent, defaults, placeholder 
       // Adres w tytule (wklejony) albo z udostępnienia → załącznik-link; podgląd strony dociągnie tytuł.
       ops.push(...withLinkOps(result, { title: parsed.title, url: added.length === 0 ? link?.url : null, shared: added.length === 0 && Boolean(link) }));
       if (defaults?.tagNames?.length) ops.push(...taskTagOps({ userId, tags: data.tags }, result.taskId, defaults.tagNames, data.lists.find((l) => l.id === result.listId)?.workspaceId).filter((op) => !ops.some((o) => o.table === op.table && o.id === op.id)));
+      if (extraOps) {
+        const extra = extraOps({ taskId: result.taskId, listId: result.listId, task: result.ops[0]!.patch });
+        ops.push(...extra.ops);
+        extraUndo.push(...extra.undo);
+      }
       added.push(result);
     }
     if (!added.length) return notify("Zadanie musi mieć tytuł.");
     const at = new Date().toISOString();
     const saved = await run(ops, {
       text: added.length === 1 ? `Dodano do ${listName(added[0]!.listId)}` : `Dodano ${plural(added.length, ["zadanie", "zadania", "zadań"])}`,
-      undo: added.map((a) => ({ table: "tasks" as const, id: a.taskId, patch: { deleted_at: at } })),
+      undo: [...extraUndo, ...added.map((a) => ({ table: "tasks" as const, id: a.taskId, patch: { deleted_at: at } }))],
     });
     // Odrzucony zapis (np. lista tylko do podglądu, karta za starszym liderem) — wpis zostaje do poprawki.
     if (!saved) return;
