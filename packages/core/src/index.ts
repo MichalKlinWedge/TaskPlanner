@@ -51,6 +51,7 @@ export * from './schemas/primitives.ts';
 export * from './search.ts';
 export * from './sharing.ts';
 export * from './sort-key.ts';
+export * from './task-duplicate.ts';
 export * from './task-export.ts';
 export * from './tasks.ts';
 export * from './templates.ts';

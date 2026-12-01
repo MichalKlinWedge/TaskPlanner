@@ -36,8 +36,11 @@ import {
   removeParticipantOps,
   selfCollaborator,
   selfName,
+  canDuplicateTask,
   deleteTaskOps,
   descendants,
+  duplicateTaskOps,
+  duplicateToast,
   endSeriesOps,
   HABIT_CONVERT,
   describeRecurrence,
@@ -87,6 +90,7 @@ import {
   type TrashPreview,
   type ViewTask,
 } from "@taskplanner/core";
+import { readTaskCopySource } from "@taskplanner/sync";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
@@ -271,8 +275,8 @@ function TrashBar({ preview, readOnly }: { preview: TrashPreview<TrashedTask>; r
 
 function TaskDetails({ task, trash }: { task: ViewTask; trash?: TrashPreview<TrashedTask> }) {
   const [route, navigate] = useRoute();
-  const { data, userId, settings, today, timeZone, openTask } = useAppEnv();
-  const { run, toggle } = useTaskActions();
+  const { data, store, userId, settings, today, timeZone, openTask } = useAppEnv();
+  const { run, toggle, notify } = useTaskActions();
 
   const update = (patch: Record<string, unknown>) => run([{ table: "tasks", id: task.id, patch }]);
   const boardColumnDefs = data.lists.find((l) => l.id === task.listId)?.boardColumns ?? [];
@@ -291,6 +295,16 @@ function TaskDetails({ task, trash }: { task: ViewTask; trash?: TrashPreview<Tra
     if (!(await confirmTrash([task.title], ops.length - 1))) return;
     void run(ops, { text: `„${task.title}” w koszu`, undo: ops.map((op) => ({ ...op, patch: { deleted_at: null } })) });
     openTask(parent?.id ?? null);
+  };
+
+  // „Powiel”: kopia z podzadaniami pod oryginałem, bez terminów i komentarzy — otwiera się w panelu.
+  const duplicate = async () => {
+    try {
+      const copy = duplicateTaskOps(await readTaskCopySource(store.query, task.id, userId), task.id);
+      if (copy && (await run(copy.ops, { text: duplicateToast(task.title, copy.subtasks), undo: copy.undo }))) openTask(copy.taskId);
+    } catch (e) {
+      notify(e instanceof Error ? e.message : String(e));
+    }
   };
 
   return (
@@ -488,9 +502,16 @@ function TaskDetails({ task, trash }: { task: ViewTask; trash?: TrashPreview<Tra
       <div className="mt-4 flex items-center justify-between border-t border-[var(--line)] pt-3 text-xs text-[var(--muted)]">
         <span>Dodano {task.createdAt.startsWith("1970") ? "teraz (jeszcze nie wysłane)" : shortDate(task.createdAt.slice(0, 10))}</span>
         {trash ? null : (
-          <Button kind="danger" disabled={readOnly} onClick={() => void remove()}>
-            Przenieś do kosza
-          </Button>
+          <span className="flex items-center gap-2">
+            {canDuplicateTask(task) ? (
+              <Button disabled={readOnly} title="Kopia zadania z podzadaniami — bez terminów, godziny i komentarzy" data-testid="task-duplicate" onClick={() => void duplicate()}>
+                ⧉ Powiel
+              </Button>
+            ) : null}
+            <Button kind="danger" disabled={readOnly} onClick={() => void remove()}>
+              Przenieś do kosza
+            </Button>
+          </span>
         )}
       </div>
     </>

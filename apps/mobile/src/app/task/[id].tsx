@@ -33,8 +33,11 @@ import {
   creatorLabel,
   datesPatch,
   deleteCommentOps,
+  canDuplicateTask,
   dependencyErrorText,
   deleteTaskOps,
+  duplicateTaskOps,
+  duplicateToast,
   editCommentOps,
   MAX_COMMENT_LENGTH,
   removeParticipantOps,
@@ -86,11 +89,12 @@ import {
   type TrashPreview,
   type ViewTask,
 } from '@taskplanner/core';
+import { readTaskCopySource } from '@taskplanner/sync';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Alert, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { confirm, confirmTrash, useTaskActions } from '@/components/actions';
+import { applyOps, confirm, confirmTrash, useTaskActions } from '@/components/actions';
 import { BreakdownField } from '@/components/ai-breakdown';
 import { AttachmentsField } from '@/components/attachments-field';
 import { ColorPicker } from '@/components/color-picker';
@@ -110,6 +114,7 @@ import { spentMinutes, useFocusData } from '@/lib/focus';
 import { sessionUser } from '@/lib/config';
 import { useDependencies } from '@/lib/dependencies';
 import { useLocalQuery } from '@/lib/local-query';
+import { localEngine } from '@/lib/sync';
 import { useSendableRules } from '@/lib/plugins';
 import { rememberRecent } from '@/lib/recent';
 import { permissionState, requestNotificationPermission } from '@/lib/reminders';
@@ -212,6 +217,20 @@ export default function TaskScreen() {
     if (!(await confirmTrash([task.title], ops.length - 1))) return;
     void run(ops, { text: `„${task.title}” w koszu`, undo: ops.map((op) => ({ ...op, patch: { deleted_at: null } })) });
     router.back();
+  };
+
+  // „Powiel”: kopia z podzadaniami pod oryginałem, bez terminów i komentarzy — otwiera się zamiast oryginału.
+  const duplicate = async () => {
+    try {
+      const engine = await localEngine();
+      const copy = duplicateTaskOps(await readTaskCopySource(engine.db.all.bind(engine.db), task.id, engine.userId), task.id);
+      if (!copy) return;
+      await applyOps(copy.ops);
+      actions.notify(duplicateToast(task.title, copy.subtasks), () => run(copy.undo));
+      router.replace({ pathname: '/task/[id]', params: { id: copy.taskId } });
+    } catch (e) {
+      actions.notify(e instanceof Error ? e.message : String(e));
+    }
   };
 
   const title = trash ? 'Zadanie w koszu' : listLabel(data, task.listId) || 'Zadanie';
@@ -410,6 +429,7 @@ export default function TaskScreen() {
           {trash ? null : (
             <>
               <SendToButton task={task} userId={data.userId} />
+              {canDuplicateTask(task) ? <Button kind="secondary" title="⧉ Powiel" disabled={readOnly} onPress={() => void duplicate()} /> : null}
               <Button kind="danger" title="Przenieś do kosza" disabled={readOnly} onPress={() => void remove()} />
             </>
           )}
@@ -1281,5 +1301,5 @@ const styles = StyleSheet.create({
   dependency: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   candidate: { flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: StyleSheet.hairlineWidth, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 9 },
   bar: { height: 6, borderRadius: 3, overflow: 'hidden' },
-  footer: { flexDirection: 'row', alignItems: 'center', gap: 12, borderTopWidth: StyleSheet.hairlineWidth, borderColor: '#8884', paddingTop: 12 },
+  footer: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12, borderTopWidth: StyleSheet.hairlineWidth, borderColor: '#8884', paddingTop: 12 },
 });
