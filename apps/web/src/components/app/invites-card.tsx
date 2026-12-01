@@ -5,7 +5,7 @@
  * (`allowed_emails`, hook `hook_before_user_created`). Widoczna tylko dla administratora
  * (`is_app_admin()`, wiersz w `app_admins`); czyta i zmienia listę przez RPC na serwerze — wymaga sieci.
  */
-import { invitePattern, isDomainInvite, plural } from "@taskplanner/core";
+import { appInviteLink, appInviteMailto, invitePattern, isDomainInvite, plural } from "@taskplanner/core";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 import { supabaseBrowser } from "@/lib/supabase-browser";
@@ -45,6 +45,7 @@ export function InvitesCard() {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const { data, error: e } = await supabaseBrowser().rpc("list_invites");
@@ -66,6 +67,7 @@ export function InvitesCard() {
   const act = async (work: () => PromiseLike<{ error: { message: string } | null }>) => {
     setBusy(true);
     setError(null);
+    setInfo(null);
     const { error: e } = await work();
     if (e) setError(e.message);
     await load();
@@ -89,6 +91,23 @@ export function InvitesCard() {
     const extra = invite.accounts ? ` ${plural(invite.accounts, ["założone konto", "założone konta", "założonych kont"])} zostanie — usuwa się je osobno.` : "";
     if (!window.confirm(`Usunąć ${invite.pattern} z zaproszonych?${extra}`)) return;
     void act(() => supabaseBrowser().rpc("remove_invite", { p_pattern: invite.pattern }));
+  };
+
+  /** Aplikacja nie wysyła maili — „Wyślij ponownie” otwiera gotową wiadomość w programie pocztowym. */
+  const resend = (invite: Invite) => {
+    const mailto = appInviteMailto(invite.pattern, appInviteLink(window.location.origin));
+    if (mailto) window.location.href = mailto;
+  };
+
+  const copyLink = async (invite: Invite) => {
+    const link = appInviteLink(window.location.origin);
+    setError(null);
+    try {
+      await navigator.clipboard.writeText(link);
+      setInfo(`Link do aplikacji skopiowany — wyślij go ${isDomainInvite(invite.pattern) ? `osobie z domeny ${invite.pattern.slice(1)}` : invite.pattern}; konto założy się przy pierwszym logowaniu tym adresem.`);
+    } catch {
+      window.prompt("Skopiuj link do aplikacji:", link);
+    }
   };
 
   return (
@@ -117,7 +136,7 @@ export function InvitesCard() {
       ) : (
         <ul className="mt-3 divide-y divide-[var(--line)] text-sm">
           {invites.map((invite) => (
-            <li key={invite.pattern} className="flex items-center gap-3 py-2">
+            <li key={invite.pattern} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2" data-testid="app-invite">
               <div className="min-w-0 flex-1">
                 <div className="truncate font-medium">
                   {invite.pattern}
@@ -127,6 +146,14 @@ export function InvitesCard() {
                   {[invite.note, `od ${date(invite.created_at)}`, invite.accounts ? plural(invite.accounts, ["konto", "konta", "kont"]) : "bez konta"].filter(Boolean).join(" · ")}
                 </div>
               </div>
+              <Button kind="ghost" disabled={busy} onClick={() => void copyLink(invite)} title="Link do strony logowania aplikacji — do wysłania zaproszonej osobie">
+                Pobierz link udostępnienia
+              </Button>
+              {isDomainInvite(invite.pattern) ? null : (
+                <Button kind="ghost" disabled={busy} onClick={() => resend(invite)} title="Otwiera wiadomość z zaproszeniem w Twoim programie pocztowym">
+                  Wyślij ponownie
+                </Button>
+              )}
               <Button kind="ghost" disabled={busy} onClick={() => remove(invite)} aria-label={`Usuń ${invite.pattern}`}>
                 Usuń
               </Button>
@@ -134,6 +161,11 @@ export function InvitesCard() {
           ))}
         </ul>
       )}
+      {info ? (
+        <div className="mt-3">
+          <Notice tone="ok">{info}</Notice>
+        </div>
+      ) : null}
       {error ? (
         <div className="mt-3">
           <Notice tone="error">{error}</Notice>

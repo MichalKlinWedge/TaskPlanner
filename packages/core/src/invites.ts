@@ -20,3 +20,24 @@ export function inviteMatches(pattern: string, email: string): boolean {
   const address = email.trim().toLowerCase();
   return isDomainInvite(pattern) ? address.endsWith(pattern) : address === pattern;
 }
+
+/** Link do wysłania zaproszonej osobie: strona logowania aplikacji (konto zakłada się przy pierwszym logowaniu). */
+export function appInviteLink(origin: string): string {
+  return `${origin.replace(/\/+$/, '')}/`;
+}
+
+/** Temat i treść wiadomości z zaproszeniem do aplikacji (wysyłanej z poczty administratora). */
+export function appInviteMessage(pattern: string, link: string): { subject: string; body: string } {
+  const who = isDomainInvite(pattern) ? `dowolnym adresem z domeny ${pattern.slice(1)}` : `adresem ${pattern}`;
+  return {
+    subject: 'Zaproszenie do Task Plannera',
+    body: `Cześć!\n\nZapraszam Cię do Task Plannera. Otwórz ${link} i zaloguj się ${who} — konto założy się przy pierwszym logowaniu.\n`,
+  };
+}
+
+/** Adres `mailto:` z gotową wiadomością zaproszenia (tylko dla dokładnego adresu, nie dla domeny). */
+export function appInviteMailto(pattern: string, link: string): string | null {
+  if (isDomainInvite(pattern)) return null;
+  const { subject, body } = appInviteMessage(pattern, link);
+  return `mailto:${encodeURIComponent(pattern).replace(/%40/g, '@')}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+}

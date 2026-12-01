@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { inviteMatches, invitePattern, isDomainInvite } from '../invites.ts';
+import { appInviteLink, appInviteMailto, appInviteMessage, inviteMatches, invitePattern, isDomainInvite } from '../invites.ts';
 
 describe('zaproszenia', () => {
   it('adres i domena — normalizacja', () => {
@@ -17,5 +17,14 @@ describe('zaproszenia', () => {
     expect(inviteMatches('@firma.pl', 'ktos@dzial.firma.pl')).toBe(false);
     expect(inviteMatches('jan@example.com', 'JAN@example.com')).toBe(true);
     expect(inviteMatches('jan@example.com', 'anna@example.com')).toBe(false);
+  });
+  it('link i wiadomość z zaproszeniem', () => {
+    expect(appInviteLink('https://app.example//')).toBe('https://app.example/');
+    expect(appInviteMessage('jan@example.com', 'https://app.example/').body).toContain('zaloguj się adresem jan@example.com');
+    expect(appInviteMessage('@firma.pl', 'https://app.example/').body).toContain('z domeny firma.pl');
+    const mailto = appInviteMailto('jan+tp@example.com', 'https://app.example/');
+    expect(mailto?.startsWith('mailto:jan%2Btp@example.com?subject=Zaproszenie%20do%20Task%20Plannera&body=')).toBe(true);
+    expect(decodeURIComponent(mailto!.split('body=')[1]!)).toContain('https://app.example/');
+    expect(appInviteMailto('@firma.pl', 'https://app.example/')).toBeNull();
   });
 });
