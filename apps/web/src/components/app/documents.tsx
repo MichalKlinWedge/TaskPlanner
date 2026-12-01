@@ -381,7 +381,11 @@ function DocumentsScreen({ id, workspaceId, docs, picker }: { id?: string; works
                     ))}
                   </p>
                 ) : null}
-                <h1 className="truncate text-xl font-semibold">{query.trim() ? `Wyniki: „${query.trim()}”` : title}</h1>
+                {node?.folder && !node.root && folderEditable && !query.trim() ? (
+                  <FolderTitle key={node.id} node={node} />
+                ) : (
+                  <h1 className="truncate text-xl font-semibold">{query.trim() ? `Wyniki: „${query.trim()}”` : title}</h1>
+                )}
                 {node?.root ? <p className="text-xs text-[var(--muted)]">Folder projektu — nazwa jak projekt</p> : null}
               </div>
               {folderEditable && !query.trim() ? (
@@ -416,7 +420,11 @@ function DocumentsScreen({ id, workspaceId, docs, picker }: { id?: string; works
                       />
                     </>
                   ) : null}
-                  {node?.folder && !node.root ? <FolderTools node={node} onRemove={() => removeFolder(node)} /> : null}
+                  {node?.folder && !node.root ? (
+                    <Button className="px-2 py-1 text-xs hover:text-[var(--danger)]" onClick={() => removeFolder(node)} title="Usuń folder">
+                      🗑 Usuń
+                    </Button>
+                  ) : null}
                 </div>
               ) : null}
             </header>
@@ -607,13 +615,14 @@ function TreeItem({ node, current, onDrop, canEdit }: { node: FolderNode; curren
   );
 }
 
-function FolderTools({ node, onRemove }: { node: FolderNode; onRemove: () => void }) {
+/** Nazwa folderu jako tytuł; ołówek obok przełącza na pole zmiany nazwy. */
+function FolderTitle({ node }: { node: FolderNode }) {
   const { run, notify } = useTaskActions();
   const [name, setName] = useState<string | null>(null);
   if (name !== null) {
     return (
       <form
-        className="flex gap-1"
+        className="flex max-w-md gap-1"
         onSubmit={(e) => {
           e.preventDefault();
           const problem = folderNameProblem(name);
@@ -626,22 +635,29 @@ function FolderTools({ node, onRemove }: { node: FolderNode; onRemove: () => voi
           setName(null);
         }}
       >
-        <Input value={name} autoFocus aria-label="Nowa nazwa folderu" onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setName(null)} className="text-sm" />
+        <Input value={name} autoFocus aria-label="Nowa nazwa folderu" onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setName(null)} className="min-w-0 flex-1 text-sm" />
         <Button type="submit" kind="primary">
           Zapisz
+        </Button>
+        <Button type="button" onClick={() => setName(null)}>
+          Anuluj
         </Button>
       </form>
     );
   }
   return (
-    <>
-      <Button className="px-2 py-1 text-xs" onClick={() => setName(node.name)}>
-        ✎ Nazwa
-      </Button>
-      <Button className="px-2 py-1 text-xs hover:text-[var(--danger)]" onClick={onRemove}>
-        🗑 Folder
-      </Button>
-    </>
+    <div className="flex min-w-0 items-center gap-1">
+      <h1 className="truncate text-xl font-semibold">{node.name}</h1>
+      <button
+        type="button"
+        className="shrink-0 rounded px-1 text-sm text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--foreground)]"
+        onClick={() => setName(node.name)}
+        title="Zmień nazwę folderu"
+        aria-label="Zmień nazwę folderu"
+      >
+        ✎
+      </button>
+    </div>
   );
 }
 
