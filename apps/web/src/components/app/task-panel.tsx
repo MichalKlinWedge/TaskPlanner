@@ -32,6 +32,8 @@ import {
   deleteCommentOps,
   dependencyErrorText,
   editCommentOps,
+  memberCandidates,
+  memberCollaboratorOps,
   MAX_COMMENT_LENGTH,
   removeParticipantOps,
   selfCollaborator,
@@ -100,6 +102,7 @@ import { useLocalQuery } from "@/lib/local-store";
 import { usePlugins } from "@/lib/plugins";
 import { supabaseBrowser } from "@/lib/supabase-browser";
 import { useRoute } from "@/lib/route";
+import { useWorkspaceMembers } from "@/lib/sharing";
 import { useReminderRules, useTaskComments, useTaskDescription, useTaskReminders } from "@/lib/task-details";
 import { useTrash } from "@/lib/trash";
 
@@ -811,6 +814,8 @@ function DependenciesField({ task }: { task: ViewTask }) {
 
 /** Wartość „Ja”, zanim powstanie własny wpis wśród współpracowników. */
 const SELF = "self";
+/** Przedrostek wartości konta członka przestrzeni w wyborze odpowiedzialnego. */
+const MEMBER = "member:";
 
 /**
  * Odpowiedzialny (domyślnie twórca) i uczestnicy zadania — tylko do informacji, bez dostępu dla
@@ -822,7 +827,7 @@ function PeopleField({ task }: { task: ViewTask }) {
   const participants = useLocalQuery<Row>(store, "select collaborator_id from task_participants where task_id = ? and deleted_at is null order by rowid", [task.id], ["task_participants"]);
   const creator = useLocalQuery<Row>(store, "select created_by from tasks where id = ?", [task.id], ["tasks"]);
   const profile = useLocalQuery<Row>(store, "select display_name from profiles where id = ?", [userId], ["profiles"]);
-  const linked = useLocalQuery<Row>(store, "select collaborator_id from scope_collaborators where scope_id = ? and user_id = ?", [task.workspaceId, userId], ["scope_collaborators"]);
+  const linked = useLocalQuery<Row>(store, "select collaborator_id, user_id from scope_collaborators where scope_id = ? and user_id is not null", [task.workspaceId], ["scope_collaborators"]);
   const [name, setName] = useState("");
   const byId = new Map(data.collaborators.map((c) => [c.id, c]));
   const chosen = participants.rows.map((r) => String(r.collaborator_id)).filter((id) => byId.has(id));
@@ -832,11 +837,24 @@ function PeopleField({ task }: { task: ViewTask }) {
   const suggestions = collaboratorMatches(people, "", chosen, 100);
   // „Ja”: jawne wskazanie siebie (znaczek przy zadaniu); wpis powstaje przy pierwszym wyborze.
   const account = { userId, email, displayName: (profile.rows[0]?.display_name as string | null | undefined) ?? null };
-  const linkedIds = linked.rows.map((r) => String(r.collaborator_id));
+  const linkedIds = linked.rows.filter((r) => r.user_id === userId).map((r) => String(r.collaborator_id));
   const me = selfCollaborator(data.collaborators, account, linkedIds);
   const meValue = me?.id ?? SELF;
+  // Konta z przestrzeni bez wpisu — wybór zakłada współpracownika z ich e-mailem.
+  const shared = (data.workspaces.find((w) => w.id === task.workspaceId)?.members ?? 1) > 1;
+  const members = useWorkspaceMembers(task.workspaceId, shared);
+  const candidates = useMemo(
+    () => (task.workspaceId ? memberCandidates(members, data.collaborators, task.workspaceId, linked.rows.map((r) => ({ collaboratorId: String(r.collaborator_id), userId: r.user_id as string | null }))) : []),
+    [members, data.collaborators, task.workspaceId, linked.rows],
+  );
 
   const assign = (value: string) => {
+    const member = value.startsWith(MEMBER) ? candidates.find((m) => m.userId === value.slice(MEMBER.length)) : undefined;
+    if (member) {
+      const result = memberCollaboratorOps(userId, data.collaborators, member, task.workspaceId);
+      if (!result.ok) return notify(result.error);
+      return void run([...result.ops, ...assignTaskOps(task.id, result.collaboratorId)], result.created ? { text: `Nowy współpracownik: „${result.created}” (${member.email})` } : undefined);
+    }
     if (value !== meValue) return void run(assignTaskOps(task.id, value || null));
     const result = assignSelfOps(data.collaborators, account, task.id, linkedIds);
     if (!result.ok) return notify(result.error);
@@ -845,10 +863,10 @@ function PeopleField({ task }: { task: ViewTask }) {
 
   const add = (event: FormEvent) => {
     event.preventDefault();
-    const result = addParticipantByNameOps(userId, data.collaborators, task.id, name, task.workspaceId);
+    const result = addParticipantByNameOps(userId, data.collaborators, task.id, name, task.workspaceId, candidates);
     if (!result.ok) return notify(result.error);
     setName("");
-    void run(result.ops, result.created ? { text: `Nowy współpracownik: „${name.trim()}”` } : undefined);
+    void run(result.ops, result.created ? { text: `Nowy współpracownik: „${result.name}”` } : undefined);
   };
   const remove = (id: string) => {
     const { ops, undo } = removeParticipantOps(task.id, id, new Date());
@@ -867,6 +885,15 @@ function PeopleField({ task }: { task: ViewTask }) {
                 {c.archivedAt ? `${c.name} (nieaktywny)` : c.name}
               </option>
             ))}
+            {candidates.length ? (
+              <optgroup label="Członkowie przestrzeni">
+                {candidates.map((m) => (
+                  <option key={m.userId} value={`${MEMBER}${m.userId}`}>
+                    {m.name} — {m.email}
+                  </option>
+                ))}
+              </optgroup>
+            ) : null}
           </Select>
         </Field>
         <div className="flex flex-col gap-1 text-xs">
@@ -885,6 +912,9 @@ function PeopleField({ task }: { task: ViewTask }) {
               <datalist id={`people-${task.id}`}>
                 {suggestions.map((c) => (
                   <option key={c.id} value={c.name} />
+                ))}
+                {candidates.map((m) => (
+                  <option key={m.userId} value={m.email} label={`${m.name} — członek przestrzeni`} />
                 ))}
               </datalist>
             </form>

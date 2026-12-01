@@ -18,6 +18,8 @@ import {
   deleteCollaboratorOps,
   findCollaborator,
   initials,
+  memberCandidates,
+  memberCollaboratorOps,
   nameFromEmail,
   ownCollaborators,
   removeParticipantOps,
@@ -30,6 +32,7 @@ import {
   takeOverTarget,
   withSharedCollaborators,
   type Collaborator,
+  type MemberCandidate,
 } from '../collaborators.ts';
 import { contrastRatio } from '../colors.ts';
 import { collaboratorId, participantId } from '../ids.ts';
@@ -193,7 +196,7 @@ describe('przestrzenie', () => {
 
 describe('uczestnicy i odpowiedzialny', () => {
   it('uczestnik z nazwy: istniejący współpracownik albo nowy w tej samej paczce', () => {
-    expect(addParticipantByNameOps(USER, people, TASK, 'anna nowak')).toEqual({ ok: true, collaboratorId: anna.id, created: false, ops: addParticipantOps(TASK, anna.id) });
+    expect(addParticipantByNameOps(USER, people, TASK, 'anna nowak')).toEqual({ ok: true, collaboratorId: anna.id, created: false, name: 'Anna Nowak', ops: addParticipantOps(TASK, anna.id) });
     const created = addParticipantByNameOps(USER, people, TASK, 'Ola');
     expect(created.ok && created.created).toBe(true);
     expect(created.ok && created.ops.map((o) => o.table)).toEqual(['collaborators', 'task_participants']);
@@ -329,6 +332,57 @@ describe('osoby z przestrzeni (konta i zaproszenia)', () => {
   it('nazwa z adresu', () => {
     expect(nameFromEmail('jan.kowalski@firma.pl')).toBe('Jan Kowalski');
     expect(nameFromEmail('ola_m-n@x.pl')).toBe('Ola M N');
+  });
+});
+
+describe('konta członków przestrzeni w zadaniu', () => {
+  const W = 'b0000000-0000-4000-8000-000000000001';
+  const OTHER = 'b0000000-0000-4000-8000-000000000002';
+  const ME = { userId: USER, email: 'ja@example.com', me: true };
+  const jan = { userId: '00000000-0000-4000-8000-000000000003', email: 'Jan.Kowalski@example.com' };
+  const ewa = { userId: '00000000-0000-4000-8000-000000000004', email: 'ewa@example.com' };
+
+  it('podpowiada konta bez wpisu widocznego w przestrzeni, bez zalogowanego', () => {
+    const list = memberCandidates([ME, jan, { ...anna, userId: '00000000-0000-4000-8000-000000000005', email: 'anna@example.com' }], people, W);
+    expect(list).toEqual([{ userId: jan.userId, email: 'jan.kowalski@example.com', name: 'Jan Kowalski', collaboratorId: null }]);
+  });
+
+  it('pomija konto połączone z widocznym wpisem (także cudzym), ale nie z ukrytym', () => {
+    const shared: Collaborator = { id: collaboratorId('00000000-0000-4000-8000-000000000009', 'Ewa'), name: 'Ewa', email: null, shared: true, workspaceIds: [W] };
+    expect(memberCandidates([ewa], [...people, shared], W, [{ collaboratorId: shared.id, userId: ewa.userId }])).toEqual([]);
+    expect(memberCandidates([ewa], [...people, { ...shared, workspaceIds: [OTHER] }], W, [{ collaboratorId: shared.id, userId: ewa.userId }]).map((m) => m.email)).toEqual(['ewa@example.com']);
+  });
+
+  it('własny wpis z e-mailem ukryty w przestrzeni albo nieaktywny — wybór go przywraca', () => {
+    const hidden: Collaborator = { ...anna, workspaceIds: [OTHER], archivedAt: '2026-11-01T00:00:00Z' };
+    const [member] = memberCandidates([{ userId: '00000000-0000-4000-8000-000000000005', email: 'ANNA@example.com' }], [lukasz, hidden], W);
+    expect(member).toEqual({ userId: '00000000-0000-4000-8000-000000000005', email: 'anna@example.com', name: 'Anna Nowak', collaboratorId: anna.id });
+    const result = memberCollaboratorOps(USER, [lukasz, hidden], member!, W);
+    expect(result).toEqual({ ok: true, collaboratorId: anna.id, created: null, name: 'Anna Nowak', ops: [{ table: 'collaborators', id: anna.id, patch: { archived_at: null, workspace_ids: [OTHER, W] } }] });
+  });
+
+  it('nowy wpis z e-mailem konta i przestrzenią; ta sama nazwa bez e-maila dostaje adres, z innym — nazwa = e-mail', () => {
+    const member: MemberCandidate = { userId: jan.userId, email: 'jan.kowalski@example.com', name: 'Jan Kowalski', collaboratorId: null };
+    const created = memberCollaboratorOps(USER, people, member, W);
+    expect(created).toMatchObject({ ok: true, created: 'Jan Kowalski', collaboratorId: collaboratorId(USER, 'Jan Kowalski') });
+    expect(created.ok && created.ops[0]!.patch).toMatchObject({ name: 'Jan Kowalski', email: 'jan.kowalski@example.com', workspace_ids: [W] });
+    const noEmail: Collaborator = { id: collaboratorId(USER, 'Jan Kowalski'), name: 'Jan Kowalski', email: null };
+    expect(memberCollaboratorOps(USER, [noEmail], member, W)).toEqual({ ok: true, collaboratorId: noEmail.id, created: null, name: 'Jan Kowalski', ops: [{ table: 'collaborators', id: noEmail.id, patch: { email: 'jan.kowalski@example.com' } }] });
+    const otherJan = { ...noEmail, email: 'jan@inna.pl' };
+    expect(memberCollaboratorOps(USER, [otherJan], member, W)).toMatchObject({ ok: true, created: 'jan.kowalski@example.com' });
+  });
+
+  it('„+ osoba”: e-mail albo nazwa konta zakłada wpis i dodaje uczestnika; znany wpis o tej nazwie wygrywa', () => {
+    const members = memberCandidates([jan], people, W);
+    const byEmail = addParticipantByNameOps(USER, people, TASK, ' jan.kowalski@EXAMPLE.com ', W, members);
+    expect(byEmail).toMatchObject({ ok: true, created: true, name: 'Jan Kowalski' });
+    expect(byEmail.ok && byEmail.ops.map((o) => o.table)).toEqual(['collaborators', 'task_participants']);
+    expect(byEmail.ok && byEmail.ops[0]!.patch).toMatchObject({ email: 'jan.kowalski@example.com' });
+    expect(addParticipantByNameOps(USER, people, TASK, 'jan kowalski', W, members)).toMatchObject({ ok: true, created: true, name: 'Jan Kowalski' });
+    const lukaszMember: MemberCandidate = { userId: ewa.userId, email: 'l@example.com', name: 'Łukasz', collaboratorId: null };
+    expect(addParticipantByNameOps(USER, people, TASK, 'Łukasz', W, [lukaszMember])).toMatchObject({ ok: true, created: false, collaboratorId: lukasz.id });
+    // E-mail istniejącego wpisu — ten wpis, nie nowy o nazwie = adres.
+    expect(addParticipantByNameOps(USER, people, TASK, 'Anna@Example.com', W)).toEqual({ ok: true, collaboratorId: anna.id, created: false, name: 'Anna Nowak', ops: addParticipantOps(TASK, anna.id) });
   });
 });
 

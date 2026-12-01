@@ -301,7 +301,9 @@ export function removeParticipantOps(taskId: string, collaboratorId: string, now
 /**
  * Uczestnik z pola tekstowego: istniejący współpracownik o tej nazwie albo nowy (jedna paczka:
  * współpracownik, potem uczestnik — serwer sprawdza dostęp do współpracownika). Nowy dostaje
- * przestrzeń zadania (`workspaceId`, jak nowy tag); istniejącego nie zmienia.
+ * przestrzeń zadania (`workspaceId`, jak nowy tag); istniejącego nie zmienia. `members` —
+ * podpowiedzi z kont przestrzeni (`memberCandidates`): ich e-mail albo nazwa (gdy nie ma już wpisu
+ * o tej nazwie) zakłada wpis z adresem konta (`memberCollaboratorOps`).
  */
 export function addParticipantByNameOps(
   userId: string,
@@ -309,13 +311,107 @@ export function addParticipantByNameOps(
   taskId: string,
   name: string,
   workspaceId?: string | null,
-): Result<{ collaboratorId: string; created: boolean; ops: TaskOp[] }> {
+  members: readonly MemberCandidate[] = [],
+): Result<{ collaboratorId: string; created: boolean; name: string; ops: TaskOp[] }> {
+  const typed = name.trim();
+  const viaMember = (member: MemberCandidate) => {
+    const result = memberCollaboratorOps(userId, collaborators, member, workspaceId);
+    return result.ok ? { ...result, created: result.created !== null, ops: [...result.ops, ...addParticipantOps(taskId, result.collaboratorId)] } : result;
+  };
+  const email = typed.includes('@') ? typed.toLowerCase() : null;
+  const byEmail = workspaceId && email ? members.find((m) => m.email === email) : undefined;
+  if (byEmail) return viaMember(byEmail);
   // Osoba z innej udostępnionej przestrzeni nie da się tu wskazać (serwer: TP003) — wtedy własny wpis.
-  const known = findCollaborator(collaborators.filter((c) => !c.shared || collaboratorVisibleIn(c, workspaceId)), name);
-  if (known) return { ok: true, collaboratorId: known.id, created: false, ops: addParticipantOps(taskId, known.id) };
+  const usable = collaborators.filter((c) => !c.shared || collaboratorVisibleIn(c, workspaceId));
+  const sameEmail = email ? ownCollaborators(usable).filter((c) => c.email?.trim().toLowerCase() === email) : [];
+  const known = findCollaborator(usable, name) ?? sameEmail.find(isActiveCollaborator) ?? sameEmail[0];
+  if (known) return { ok: true, collaboratorId: known.id, created: false, name: known.name, ops: addParticipantOps(taskId, known.id) };
+  const byName = workspaceId ? members.find((m) => normalizeText(m.name) === normalizeText(typed)) : undefined;
+  if (byName) return viaMember(byName);
   const saved = collaboratorSaveOps(userId, collaborators, { name, ...(workspaceId && { workspaceIds: [workspaceId] }) });
   if (!saved.ok) return saved;
-  return { ok: true, collaboratorId: saved.id, created: true, ops: [...saved.ops, ...addParticipantOps(taskId, saved.id)] };
+  return { ok: true, collaboratorId: saved.id, created: true, name: typed, ops: [...saved.ops, ...addParticipantOps(taskId, saved.id)] };
+}
+
+// ── Konta członków przestrzeni jako podpowiedzi ─────────────────────────────────────────────
+
+/** Członek przestrzeni z `workspace_sharing` (wystarczy to, czego używają podpowiedzi). */
+export interface MemberAccount {
+  userId: string;
+  email: string;
+  me?: boolean;
+}
+
+/**
+ * Konto z przestrzeni zadania, którego nie da się jeszcze w niej wskazać: bez aktywnego wpisu
+ * widocznego w tej przestrzeni. `collaboratorId` — własny wpis z tym e-mailem (nieaktywny albo
+ * ukryty w tej przestrzeni), który wybór przywróci; `null` — wybór założy nowy.
+ */
+export interface MemberCandidate {
+  userId: string;
+  email: string;
+  name: string;
+  collaboratorId: string | null;
+}
+
+/**
+ * Podpowiedzi z kont członków przestrzeni (poza zalogowanym) w polach „Odpowiedzialny” i „+ osoba”.
+ * Pomija konta, które już mają aktywny wpis widoczny w przestrzeni: własny z tym e-mailem albo
+ * połączony z kontem po stronie serwera (`linked` — `scope_collaborators.collaborator_id` → `user_id`
+ * tej przestrzeni). Alfabetycznie po nazwie.
+ */
+export function memberCandidates(
+  members: readonly MemberAccount[],
+  collaborators: readonly Collaborator[],
+  workspaceId: string,
+  linked: readonly { collaboratorId: string; userId: string | null }[] = [],
+): MemberCandidate[] {
+  const visible = collaboratorsForWorkspace(collaborators, workspaceId).filter(isActiveCollaborator);
+  const visibleIds = new Set(visible.map((c) => c.id));
+  const linkedUsers = new Set(linked.filter((l) => l.userId && visibleIds.has(l.collaboratorId)).map((l) => l.userId));
+  const own = ownCollaborators(collaborators);
+  const result: MemberCandidate[] = [];
+  const seen = new Set<string>();
+  for (const member of members) {
+    const email = member.email.trim().toLowerCase();
+    if (member.me || !email || seen.has(email) || linkedUsers.has(member.userId)) continue;
+    seen.add(email);
+    const mine = own.filter((c) => c.email?.trim().toLowerCase() === email);
+    if (mine.some((c) => visibleIds.has(c.id))) continue;
+    const existing = mine.find(isActiveCollaborator) ?? mine[0];
+    result.push({ userId: member.userId, email, name: existing?.name ?? (nameFromEmail(email) || email).slice(0, 100), collaboratorId: existing?.id ?? null });
+  }
+  return result.sort((a, b) => a.name.localeCompare(b.name, 'pl', { sensitivity: 'base' }) || a.email.localeCompare(b.email));
+}
+
+/**
+ * Wpis dla konta z przestrzeni (`memberCandidates`): istniejący z tym e-mailem wraca do aktywnych
+ * i dostaje przestrzeń (jeśli ma listę przestrzeni), wpis o tej nazwie bez e-maila dostaje adres,
+ * a inaczej powstaje nowy (nazwa z e-maila, adres konta, przestrzeń zadania) — po e-mailu serwer
+ * łączy go z kontem (przypomnienia osoby odpowiedzialnej). `created` — nazwa nowego wpisu.
+ */
+export function memberCollaboratorOps(
+  userId: string,
+  collaborators: readonly Collaborator[],
+  member: MemberCandidate,
+  workspaceId: string | null | undefined,
+  now: Date | string = new Date(),
+): Result<{ collaboratorId: string; created: string | null; name: string; ops: TaskOp[] }> {
+  const own = ownCollaborators(collaborators);
+  const reuse = (person: Collaborator, email: string | null) => {
+    const spaces = workspaceId && person.workspaceIds?.length && !person.workspaceIds.includes(workspaceId) ? [...person.workspaceIds, workspaceId] : undefined;
+    const saved = collaboratorSaveOps(userId, collaborators, { name: person.name, email, acronym: person.acronym ?? null, active: true, ...(spaces && { workspaceIds: spaces }) }, person, now);
+    return saved.ok ? { ok: true as const, collaboratorId: person.id, created: null, name: person.name, ops: saved.ops } : saved;
+  };
+  const existing = own.find((c) => c.id === member.collaboratorId) ?? own.find((c) => c.email?.trim().toLowerCase() === member.email);
+  if (existing) return reuse(existing, existing.email);
+  let name = member.name.trim() || member.email;
+  const twin = findCollaborator(own, name);
+  if (twin && !twin.email) return reuse(twin, member.email);
+  if (twin) name = member.email;
+  name = name.slice(0, 100);
+  const saved = collaboratorSaveOps(userId, collaborators, { name, email: member.email, active: true, ...(workspaceId && { workspaceIds: [workspaceId] }) }, undefined, now);
+  return saved.ok ? { ok: true, collaboratorId: saved.id, created: name, name, ops: saved.ops } : saved;
 }
 
 // ── Odpowiedzialny ───────────────────────────────────────────────────────────────────────────

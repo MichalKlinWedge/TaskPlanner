@@ -39,6 +39,8 @@ import {
   duplicateTaskOps,
   duplicateToast,
   editCommentOps,
+  memberCandidates,
+  memberCollaboratorOps,
   MAX_COMMENT_LENGTH,
   removeParticipantOps,
   selfCollaborator,
@@ -117,6 +119,7 @@ import { useLocalQuery } from '@/lib/local-query';
 import { localEngine } from '@/lib/sync';
 import { useSendableRules } from '@/lib/plugins';
 import { rememberRecent } from '@/lib/recent';
+import { useWorkspaceMembers } from '@/lib/sharing';
 import { permissionState, requestNotificationPermission } from '@/lib/reminders';
 import { useTrash } from '@/lib/trash';
 
@@ -729,13 +732,14 @@ function PeopleField({ task, data }: { task: ViewTask; data: AppData }) {
         engine.db.all<{ collaborator_id: string }>('select collaborator_id from task_participants where task_id = ? and deleted_at is null order by rowid', [task.id]),
         engine.db.all<{ created_by: string | null }>('select created_by from tasks where id = ?', [task.id]),
         engine.db.all<{ display_name: string | null }>('select display_name from profiles where id = ?', [engine.userId]),
-        engine.db.all<{ collaborator_id: string }>('select collaborator_id from scope_collaborators where scope_id = ? and user_id = ?', [task.workspaceId, engine.userId]),
+        engine.db.all<{ collaborator_id: string; user_id: string | null }>('select collaborator_id, user_id from scope_collaborators where scope_id = ? and user_id is not null', [task.workspaceId]),
       ]);
       return {
         participants: parts.map((r) => r.collaborator_id),
         createdBy: creator[0]?.created_by ?? null,
         displayName: profile[0]?.display_name ?? null,
-        linked: linked.map((r) => r.collaborator_id),
+        linked: linked.filter((r) => r.user_id === engine.userId).map((r) => r.collaborator_id),
+        accounts: linked.map((r) => ({ collaboratorId: r.collaborator_id, userId: r.user_id })),
       };
     },
     [task.id, task.workspaceId],
@@ -749,12 +753,21 @@ function PeopleField({ task, data }: { task: ViewTask; data: AppData }) {
   const people = collaboratorsForWorkspace(data.collaborators, task.workspaceId, [assignee?.id]);
   const suggestions = collaboratorMatches(people, name, chosen, 6);
   const typed = name.trim();
+  // Konta z przestrzeni bez wpisu — wybór zakłada współpracownika z ich e-mailem.
+  const shared = (data.workspaces.find((w) => w.id === task.workspaceId)?.members ?? 1) > 1;
+  const members = useWorkspaceMembers(task.workspaceId, shared);
+  const candidates = useMemo(
+    () => (task.workspaceId ? memberCandidates(members, data.collaborators, task.workspaceId, info?.accounts) : []),
+    [members, data.collaborators, task.workspaceId, info?.accounts],
+  );
+  const needle = normalizeText(typed);
+  const memberHints = candidates.filter((m) => !needle || normalizeText(m.name).includes(needle) || m.email.includes(needle)).slice(0, 6);
 
   const add = (value: string) => {
-    const result = addParticipantByNameOps(data.userId, data.collaborators, task.id, value, task.workspaceId);
+    const result = addParticipantByNameOps(data.userId, data.collaborators, task.id, value, task.workspaceId, candidates);
     if (!result.ok) return notify(result.error);
     setName('');
-    void run(result.ops, result.created ? { text: `Nowy współpracownik: „${value.trim()}”` } : undefined);
+    void run(result.ops, result.created ? { text: `Nowy współpracownik: „${result.name}”` } : undefined);
   };
   const remove = (id: string) => {
     const { ops, undo } = removeParticipantOps(task.id, id, new Date());
@@ -765,6 +778,12 @@ function PeopleField({ task, data }: { task: ViewTask; data: AppData }) {
   const me = selfCollaborator(data.collaborators, account, info?.linked);
   const meValue = me?.id ?? 'self';
   const assign = (id: string) => {
+    const member = id.startsWith('member:') ? candidates.find((m) => m.userId === id.slice('member:'.length)) : undefined;
+    if (member) {
+      const result = memberCollaboratorOps(data.userId, data.collaborators, member, task.workspaceId);
+      if (!result.ok) return notify(result.error);
+      return void run([...result.ops, ...assignTaskOps(task.id, result.collaboratorId)], result.created ? { text: `Nowy współpracownik: „${result.created}” (${member.email})` } : undefined);
+    }
     if (id !== meValue) return void run(assignTaskOps(task.id, id || null));
     const result = assignSelfOps(data.collaborators, account, task.id, info?.linked);
     if (!result.ok) return notify(result.error);
@@ -776,6 +795,7 @@ function PeopleField({ task, data }: { task: ViewTask; data: AppData }) {
         { label: `${creator} (twórca zadania)`, value: '', selected: !assignee },
         { label: `Ja — ${selfName(data.collaborators, account, info?.linked)}`, value: meValue, hint: account.email ?? undefined, selected: !!assignee && assignee.id === meValue },
         ...assigneeChoices(people, assignee?.id).filter((c) => c.id !== meValue).map((c) => ({ label: c.archivedAt ? `${c.name} (nieaktywny)` : c.name, value: c.id, hint: c.email ?? undefined, selected: c.id === assignee?.id })),
+        ...candidates.map((m) => ({ label: m.name, value: `member:${m.userId}`, hint: `${m.email} · członek przestrzeni`, selected: false })),
       ]),
       (id) => id !== undefined && id !== (assignee?.id ?? '') && assign(id),
     );
@@ -802,10 +822,13 @@ function PeopleField({ task, data }: { task: ViewTask; data: AppData }) {
           style={[styles.tagInput, { color: p.fg, borderColor: p.border }]}
         />
       </View>
-      {typed || suggestions.length ? (
+      {typed || suggestions.length || memberHints.length ? (
         <View style={styles.pills}>
           {suggestions.map((c) => (
             <Pill key={c.id} label={c.name} onPress={() => add(c.name)} />
+          ))}
+          {memberHints.map((m) => (
+            <Pill key={m.userId} label={`${m.name} · z przestrzeni`} onPress={() => add(m.email)} />
           ))}
           {typed && !data.collaborators.some((c) => normalizeText(c.name) === normalizeText(typed)) ? <Pill label={`+ nowa osoba „${typed}”`} color={p.accent} onPress={() => add(name)} /> : null}
         </View>

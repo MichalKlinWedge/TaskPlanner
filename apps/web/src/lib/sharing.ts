@@ -6,6 +6,8 @@
  */
 import { inviteTokenFrom, INVITE_PARAM, type OwnerAfter, type OwnershipOffer, type ScopeRole, type ShareRole, type SpaceMember } from "@taskplanner/core";
 
+import { useEffect, useState } from "react";
+
 import { supabaseBrowser } from "./supabase-browser";
 
 const TOKEN_KEY = "tp-invite-token";
@@ -102,6 +104,33 @@ async function call<T>(name: string, args?: Record<string, unknown>): Promise<T>
 }
 
 export const workspaceSharing = (scope: string) => call<WorkspaceSharing>("workspace_sharing", { p_scope: scope });
+
+const memberCache = new Map<string, { at: number; members: SpaceMember[] }>();
+const NO_MEMBERS: SpaceMember[] = [];
+
+/**
+ * Członkowie przestrzeni do podpowiedzi w zadaniu (`enabled` — przestrzeń ma innych członków).
+ * Z serwera, najwyżej raz na minutę na przestrzeń; bez sieci pusta lista (podpowiedzi znikają).
+ */
+export function useWorkspaceMembers(scope: string | null | undefined, enabled: boolean): SpaceMember[] {
+  // Lista żyje w `memberCache`; stan tylko odświeża widok po pobraniu.
+  const [, setLoaded] = useState(0);
+  useEffect(() => {
+    const hit = scope ? memberCache.get(scope) : undefined;
+    if (!scope || !enabled || (hit && Date.now() - hit.at < 60_000)) return;
+    let cancelled = false;
+    workspaceSharing(scope)
+      .then((sharing) => {
+        memberCache.set(scope, { at: Date.now(), members: sharing.members });
+        if (!cancelled) setLoaded((n) => n + 1);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [scope, enabled]);
+  return (enabled && scope && memberCache.get(scope)?.members) || NO_MEMBERS;
+}
 export const shareWorkspace = (scope: string, email: string, role: ShareRole) => call<{ id: string; token: string }>("share_workspace", { p_scope: scope, p_email: email, p_role: role });
 export const revokeInvite = (id: string) => call<boolean>("revoke_scope_invite", { p_id: id });
 export const setMemberRole = (scope: string, user: string, role: ShareRole) => call<void>("set_scope_member_role", { p_scope: scope, p_user: user, p_role: role });
