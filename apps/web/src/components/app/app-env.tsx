@@ -32,6 +32,10 @@ export interface AppEnv {
   openTaskMode: TaskPanelMode;
   /** Zadanie otwarte w panelu. */
   openTaskId: string | null;
+  /** Otwarcie panelu dokumentu (M23; `null` zamyka) — w tym samym miejscu co panel zadania, zamiast niego. */
+  openDocument: (id: string | null) => void;
+  /** Dokument otwarty w panelu. */
+  openDocumentId: string | null;
   /** Zaznaczone zadania (akcje palety i skrótów działają na nich). */
   selectedIds: ReadonlySet<string>;
   /** `only` — tylko to; `toggle` — Ctrl+klik; `range` — Shift+klik (od ostatnio wybranego). */

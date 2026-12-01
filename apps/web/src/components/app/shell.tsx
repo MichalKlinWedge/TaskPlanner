@@ -42,6 +42,7 @@ import { NotificationsScreen, NotificationToasts } from "./notifications";
 import { QuickAddDialog } from "./quick-add";
 import { ReminderNotificationActions } from "./reminder-actions";
 import { ReminderPopup } from "./reminder-popup";
+import { DocumentPanel } from "./document-panel";
 import { TaskPanel } from "./task-panel";
 import { TaskActionsProvider, useTaskActions } from "./task-item";
 import { Select, Splash } from "./ui";
@@ -170,17 +171,24 @@ export function Shell({
   const [openTaskId, setOpenTaskId] = useState<string | null>(() => (typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("task") : null));
   // Panel jako formularz (domyślnie) albo podgląd (ikona oka w wierszu zadania).
   const [openTaskMode, setOpenTaskMode] = useState<TaskPanelMode>("edit");
+  // Panel dokumentu (M23) zajmuje to samo miejsce: otwarcie jednego zamyka drugi.
+  const [openDocumentId, setOpenDocumentId] = useState<string | null>(null);
   const openTask = useCallback((id: string | null, mode: TaskPanelMode = "edit") => {
     setOpenTaskId(id);
     setOpenTaskMode(mode);
+    if (id) setOpenDocumentId(null);
+  }, []);
+  const openDocument = useCallback((id: string | null) => {
+    setOpenDocumentId(id);
+    if (id) setOpenTaskId(null);
   }, []);
   // Klik poza panelem zadania zamyka go — po obsłudze kliknięcia (zamknięcie przy `pointerdown` przesunęłoby
   // układ pod kursorem), chyba że to kliknięcie otworzyło inne zadanie. Bez zamykania: wiersze i karty zadań
   // (zaznaczanie, odhaczanie, przeciąganie; też obszar z `data-keep-task-panel`, np. oś czasu), okna dialogowe,
   // komunikat z „Cofnij”, pasek boczny (zamyka sam) i pasek przewijania.
-  const openTaskRef = useRef(openTaskId);
+  const openTaskRef = useRef(openTaskId ?? (openDocumentId && `doc:${openDocumentId}`));
   useLayoutEffect(() => {
-    openTaskRef.current = openTaskId;
+    openTaskRef.current = openTaskId ?? (openDocumentId && `doc:${openDocumentId}`);
   });
   useEffect(() => {
     let pressed: { id: string | null; outside: boolean } | null = null;
@@ -195,13 +203,16 @@ export function Shell({
           !!target?.isConnected &&
           e.button === 0 &&
           !scrollbar &&
-          !target.closest('aside[aria-label="Zadanie"], [data-task-panel], #sidebar, [role=dialog], [role=status], [data-task-id], [data-card], [data-keep-task-panel], [data-bulk-bar], [data-notifications]'),
+          !target.closest('aside[aria-label="Zadanie"], [data-task-panel], #sidebar, [role=dialog], [role=status], [data-task-id], [data-document-id], [data-card], [data-keep-task-panel], [data-bulk-bar], [data-notifications]'),
       };
     };
     const onClick = () => {
       const p = pressed;
       pressed = null;
-      if (p?.outside && openTaskRef.current === p.id) setOpenTaskId(null);
+      if (p?.outside && openTaskRef.current === p.id) {
+        setOpenTaskId(null);
+        setOpenDocumentId(null);
+      }
     };
     document.addEventListener("pointerdown", onPointerDown, true);
     document.addEventListener("click", onClick);
@@ -552,7 +563,7 @@ export function Shell({
   const quickDefaults = shared ? { listId: targetInbox?.id } : list ? { listId: list.id } : route.view === "today" ? { listId: targetInbox?.id, dueDate: today } : route.view === "tomorrow" ? { listId: targetInbox?.id, dueDate: tomorrow } : { listId: targetInbox?.id };
 
   return (
-    <AppEnvProvider value={{ store, data, userId, email, timeZone: settings.timeZone, settings, today, workspaceId, openTask, openTaskId, openTaskMode, selectedIds, select }}>
+    <AppEnvProvider value={{ store, data, userId, email, timeZone: settings.timeZone, settings, today, workspaceId, openTask, openTaskId, openTaskMode, openDocument, openDocumentId, selectedIds, select }}>
       <TaskActionsProvider store={store} userId={userId} timeZone={settings.timeZone} tasks={data.tasks}>
         <AttachmentsProvider store={store} userId={userId}>
         <DocGatesProvider store={store}>
@@ -695,7 +706,7 @@ export function Shell({
           <main ref={mainRef} className="@container relative min-w-0 flex-1 overflow-y-auto lg:[&:has(~[data-task-panel=full])]:hidden">
             <div className={route.view === "settings" ? "h-full" : `mx-auto w-full p-4 pb-20 [--tp-pad:1rem] sm:p-6 sm:[--tp-pad:1.5rem] ${route.view === "timeline" ? "h-full" : ""} ${wide ? "" : route.view === "docs" ? "max-w-7xl" : route.view === "today" || route.view === "tomorrow" || route.view === "home" ? (hasColumns && (route.view === "today" || route.view === "tomorrow") ? "max-w-7xl" : "max-w-5xl") : hasColumns ? "max-w-6xl" : route.view === "manage" ? "max-w-5xl" : "max-w-3xl"}`}>{content}</div>
           </main>
-          {openTaskId ? <TaskPanel key={openTaskId} taskId={openTaskId} /> : null}
+          {openTaskId ? <TaskPanel key={openTaskId} taskId={openTaskId} /> : openDocumentId ? <DocumentPanel key={openDocumentId} documentId={openDocumentId} /> : null}
         </div>
         {/* Jedno zaznaczone zadanie otwarte w panelu — akcje są w panelu, a pasek zasłaniałby go na wąskim ekranie. */}
         {selected.length && !(openTaskId && selected.length === 1 && selected[0] === openTaskId) && route.view !== "focus" && route.view !== "review" && palette === null ? <BulkBar selected={selected} setSelected={setSelected} openPalette={setPalette} /> : null}

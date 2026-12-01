@@ -29,10 +29,9 @@ import { useMemo, useState } from "react";
 
 import { useDocuments } from "@/lib/documents";
 import { useLocalQuery } from "@/lib/local-store";
-import { routeHash } from "@/lib/route";
 
 import { useAppEnv } from "./app-env";
-import { StatusChip } from "./documents";
+import { StatusChip } from "./document-panel";
 import { PanelSection, useSectionCollapsed } from "./panel-section";
 import { useTaskActions } from "./task-item";
 import { Button, Input, Select } from "./ui";
@@ -42,7 +41,7 @@ const ROLES = Object.keys(TASK_DOCUMENT_ROLE) as TaskDocumentRole[];
 const REQUIRED = Object.keys(REQUIRED_DOCUMENT_STATUS) as RequiredDocumentStatus[];
 
 export function TaskDocumentsField({ task, readOnly = false }: { task: ViewTask; readOnly?: boolean }) {
-  const { store, data } = useAppEnv();
+  const { store, data, openDocument } = useAppEnv();
   const { run, notify } = useTaskActions();
   const rows = useLocalQuery<Row>(store, "select * from task_documents where task_id = ? and deleted_at is null", [task.id], ["task_documents"]).rows;
   const docs = useDocuments(store, task.workspaceId);
@@ -126,10 +125,10 @@ export function TaskDocumentsField({ task, readOnly = false }: { task: ViewTask;
                 {TASK_DOCUMENT_ROLE[l.role].label}
               </span>
               {doc ? (
-                <a href={routeHash({ view: "docs", id: doc.folderId })} className="min-w-[8rem] flex-1 truncate hover:underline" title="Otwórz folder dokumentu">
+                <button type="button" onClick={() => openDocument(doc.id)} className="min-w-[8rem] flex-1 truncate text-left hover:underline" title="Otwórz dokument">
                   {missing.has(l.id) ? <span title="Brak — wstrzymuje ukończenie">⚠ </span> : null}
                   {doc.title}
-                </a>
+                </button>
               ) : (
                 <span className="min-w-[8rem] flex-1 truncate text-[var(--muted)]">Dokument niedostępny</span>
               )}

@@ -128,7 +128,7 @@ type Row = Record<string, string | number | null>;
 const STATUSES = Object.keys(TASK_STATUS) as TaskStatus[];
 const PRIORITIES = [1, 2, 3, 4] as const satisfies readonly Priority[];
 
-function Field({ label, children }: { label: string; children: ReactNode }) {
+export function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <label className="flex flex-col gap-1 text-xs">
       <span className="font-medium text-[var(--muted)]">{label}</span>
@@ -1144,7 +1144,7 @@ function storedPanelWidth() {
  * Panel po prawej (na telefonie pełny ekran). Na szerokim ekranie lewą krawędź da się przeciągnąć
  * (albo strzałkami po jej zaznaczeniu) — szerokość zostaje w `localStorage`, dwuklik przywraca domyślną.
  */
-function PanelFrame({ onClose, actions, children }: { onClose: () => void; actions?: ReactNode; children: ReactNode }) {
+export function PanelFrame({ onClose, actions, label = "Zadanie", children }: { onClose: () => void; actions?: ReactNode; label?: string; children: ReactNode }) {
   const [width, setWidth] = useState(storedPanelWidth);
   // Pełny widok: panel zajmuje miejsce widoku (do menu po lewej), sekcje jako kafelki obok siebie.
   const [full, setFull] = useState(() => {
@@ -1205,7 +1205,7 @@ function PanelFrame({ onClose, actions, children }: { onClose: () => void; actio
       <div
         role="separator"
         aria-orientation="vertical"
-        aria-label="Szerokość panelu zadania"
+        aria-label="Szerokość panelu"
         aria-valuenow={clampPanelWidth(width)}
         aria-valuemin={PANEL_WIDTH.min}
         aria-valuemax={PANEL_WIDTH.max}
@@ -1222,7 +1222,7 @@ function PanelFrame({ onClose, actions, children }: { onClose: () => void; actio
         }}
       />
       <aside
-        aria-label="Zadanie"
+        aria-label={label}
         className={`@container min-w-0 flex-1 overflow-y-auto p-4 lg:p-5 ${full ? "" : "lg:w-[var(--tp-panel-width)] lg:flex-none"}`}
         style={{ "--tp-panel-width": `${clampPanelWidth(width)}px` } as CSSProperties}
       >
@@ -1250,7 +1250,7 @@ function PanelFrame({ onClose, actions, children }: { onClose: () => void; actio
   );
 }
 
-function TitleField({ value, onSave }: { value: string; onSave: (title: string) => void }) {
+export function TitleField({ value, onSave, max = 500, label = "Tytuł" }: { value: string; onSave: (title: string) => void; max?: number; label?: string }) {
   const [draft, setDraft] = useState(value);
   // Esc → blur → onBlur z poprzedniego renderu widziałby jeszcze wpisany tekst; flaga mówi „porzuć”.
   const cancelled = useRef(false);
@@ -1261,15 +1261,15 @@ function TitleField({ value, onSave }: { value: string; onSave: (title: string) 
       return;
     }
     const title = draft.trim();
-    if (title && title !== value) onSave(title.slice(0, 500));
+    if (title && title !== value) onSave(title.slice(0, max));
     else setDraft(value);
   };
   return (
     <textarea
-      aria-label="Tytuł"
+      aria-label={label}
       value={draft}
       rows={Math.min(4, Math.max(1, Math.ceil(draft.length / 34)))}
-      maxLength={500}
+      maxLength={max}
       onChange={(e) => setDraft(e.target.value.replace(/\n/g, " "))}
       onBlur={commit}
       onKeyDown={(e) => {

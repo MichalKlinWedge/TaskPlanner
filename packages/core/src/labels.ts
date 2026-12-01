@@ -402,6 +402,11 @@ export const TASK_SECTION_ICON: Record<string, string> = {
   Zależności: '🔗',
   Komentarze: '💬',
   history: '🕘',
+  // Panel dokumentu (M23) — te same karty co w panelu zadania.
+  'doc-mail': '✉️',
+  'doc-versions': '🗃️',
+  'doc-tasks': '☑️',
+  'doc-relations': '🔗',
 };
 
 // ── Integracje wychodzące (pluginy, M21) ─────────────────────────────────────────────────────

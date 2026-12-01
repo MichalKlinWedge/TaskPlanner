@@ -36,6 +36,7 @@ import { supabaseBrowser } from "@/lib/supabase-browser";
 import { useAppEnv } from "./app-env";
 import { useAttachments } from "./attachments";
 import { MarkdownPreview } from "./markdown-preview";
+import { PanelSection } from "./panel-section";
 import { useTaskActions } from "./task-item";
 import { Button, Input, Select } from "./ui";
 
@@ -72,7 +73,8 @@ export function EmailSection({ doc, docs, onOpen }: { doc: DocItem; docs: Docume
   };
 
   return (
-    <section className="flex flex-col gap-2 text-sm" aria-label="Wiadomość" data-testid="email-section">
+    <PanelSection id="doc-mail" title="Wiadomość" data-testid="email-section">
+      <div className="flex flex-col gap-2 text-sm">
       <dl className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-xs">
         <dt className="text-[var(--muted)]">Od</dt>
         <dd className="min-w-0 break-words">
@@ -179,7 +181,8 @@ export function EmailSection({ doc, docs, onOpen }: { doc: DocItem; docs: Docume
           </ol>
         </div>
       ) : null}
-    </section>
+      </div>
+    </PanelSection>
   );
 }
 
@@ -222,15 +225,20 @@ export function RelationsSection({
 
   if (!rows.length && !editable) return null;
   return (
-    <section className="flex flex-col gap-1 text-sm" aria-label="Relacje" data-testid="doc-relations">
-      <div className="flex items-center gap-2">
-        <h2 className="flex-1 text-sm font-medium">Relacje</h2>
-        {editable && !adding ? (
+    <PanelSection
+      id="doc-relations"
+      title="Relacje"
+      count={rows.length || undefined}
+      data-testid="doc-relations"
+      actions={
+        editable && !adding ? (
           <Button className="px-2 py-0.5 text-xs" onClick={() => setAdding("supersedes")}>
-            ＋ Relacja
+            + Relacja
           </Button>
-        ) : null}
-      </div>
+        ) : null
+      }
+    >
+      <div className="flex flex-col gap-1 text-sm">
       {rows.length ? (
         <ul className="flex flex-col gap-0.5">
           {rows.map((r) => {
@@ -297,18 +305,26 @@ export function RelationsSection({
           </ul>
         </div>
       ) : null}
-    </section>
+      </div>
+    </PanelSection>
   );
 }
 
 // ── Historia ─────────────────────────────────────────────────────────────────────────────────
 
-export function DocumentHistory({ doc, docs, tree }: { doc: DocItem; docs: DocumentsData; tree: FolderNode[] }) {
+export function DocumentHistory(props: { doc: DocItem; docs: DocumentsData; tree: FolderNode[] }) {
+  return (
+    <PanelSection id="history" title="Historia zmian" defaultCollapsed data-testid="doc-history">
+      <DocumentHistoryRows {...props} />
+    </PanelSection>
+  );
+}
+
+/** Wpisy `activity_log` dokumentu — pobierane dopiero po rozwinięciu sekcji (zwinięta nie renderuje treści). */
+function DocumentHistoryRows({ doc, docs, tree }: { doc: DocItem; docs: DocumentsData; tree: FolderNode[] }) {
   const { data } = useAppEnv();
-  const [open, setOpen] = useState(false);
   const [state, setState] = useState<{ rows: ActivityRow[]; error: string | null } | null>(null);
   useEffect(() => {
-    if (!open) return;
     let alive = true;
     void supabaseBrowser()
       .from("activity_log")
@@ -321,7 +337,7 @@ export function DocumentHistory({ doc, docs, tree }: { doc: DocItem; docs: Docum
     return () => {
       alive = false;
     };
-  }, [open, doc.id, doc.updatedAt]);
+  }, [doc.id, doc.updatedAt]);
   const entries = useMemo(
     () =>
       documentActivityEntries(state?.rows ?? [], {
@@ -332,9 +348,8 @@ export function DocumentHistory({ doc, docs, tree }: { doc: DocItem; docs: Docum
     [state, data.collaborators, tree, docs.documents],
   );
   return (
-    <details className="text-sm" onToggle={(e) => setOpen(e.currentTarget.open)} data-testid="doc-history">
-      <summary className="cursor-pointer text-sm font-medium">Historia</summary>
-      {!open ? null : state === null ? (
+    <div className="text-sm">
+      {state === null ? (
         <p className="text-xs text-[var(--muted)]">Wczytywanie…</p>
       ) : state.error ? (
         <p className="text-xs text-[var(--muted)]">{state.error}</p>
@@ -355,6 +370,6 @@ export function DocumentHistory({ doc, docs, tree }: { doc: DocItem; docs: Docum
           {!entries.length ? <li className="text-[var(--muted)]">Brak zapisanych zmian.</li> : null}
         </ol>
       )}
-    </details>
+    </div>
   );
 }
