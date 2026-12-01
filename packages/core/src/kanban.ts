@@ -76,9 +76,20 @@ export interface BoardOptions {
   outside?: boolean;
 }
 
+/** Przełącznik „Podzadania” na tablicy: etykieta i opis. */
+export const BOARD_SUBTASKS = { label: 'Podzadania', hint: 'Pokaż podzadania jako osobne karty (z nazwą zadania nadrzędnego)' } as const;
+
+/**
+ * Czy tablica pokazuje karty podzadań: wybór zapisany w ustawieniach widoku (`boardSubtasks`), bez
+ * niego — domyślnie widoku (`BoardOptions.subtasks`: widoki wybierane terminem tak, lista i Inbox nie).
+ */
+export function boardSubtasksShown(saved: boolean | undefined, options?: BoardOptions): boolean {
+  return saved ?? options?.subtasks ?? false;
+}
+
 /**
  * Kolumny tablicy z zadań-kandydatów (już zawężonych do listy / przestrzeni / filtra). Karty to
- * zadania główne (podzadania liczą się do postępu karty). Poza kolumną statusu — tylko otwarte;
+ * zadania główne (podzadania liczą się do postępu karty), z `subtasks` — też podzadania. Poza kolumną statusu — tylko otwarte;
  * „Gotowe” — z ostatnich 7 dni. Dzień tygodnia: „Bez terminu” + bieżący tydzień od `firstDayOfWeek`.
  * Kolumna bez wartości (`none`: bez terminu / bez tagu / do przypisania) jest zawsze pierwsza.
  */

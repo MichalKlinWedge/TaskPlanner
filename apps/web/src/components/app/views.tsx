@@ -287,7 +287,7 @@ function useSmartView(id: SmartView, ctx: ViewContext, targetInbox: List | undef
     ),
     columnsHeader,
     board: (tasks: readonly ViewTask[], opts: { inboxIds?: ReadonlySet<string>; now?: string; addLabel?: string }) => (
-      <SmartBoardView id={id} tasks={tasks} ctx={ctx} targetInbox={targetInbox} by={prefs.boardBy ?? (id === "upcoming" ? "weekday" : "status")} onBy={(boardBy) => setPrefs({ boardBy })} sort={boardSort} {...opts} />
+      <SmartBoardView id={id} tasks={tasks} ctx={ctx} targetInbox={targetInbox} by={prefs.boardBy ?? (id === "upcoming" ? "weekday" : "status")} onBy={(boardBy) => setPrefs({ boardBy })} subtasks={prefs.boardSubtasks} onSubtasks={(boardSubtasks) => setPrefs({ boardSubtasks })} sort={boardSort} {...opts} />
     ),
   };
 }
@@ -295,10 +295,10 @@ function useSmartView(id: SmartView, ctx: ViewContext, targetInbox: List | undef
 const NO_IDS: ReadonlySet<string> = new Set();
 
 /** Tablica widoku zbiorczego: `tasks` po filtrze; pozostałe dane (podzadania, listy) pełne. */
-function SmartBoardView({ id, tasks, ctx, targetInbox, by, onBy, sort, inboxIds = NO_IDS, now = "", addLabel }: { id: SmartView; tasks: readonly ViewTask[]; ctx: ViewContext; targetInbox: List | undefined; by: BoardBy; onBy: (by: BoardBy) => void; sort: SortChoice; inboxIds?: ReadonlySet<string>; now?: string; addLabel?: string }) {
+function SmartBoardView({ id, tasks, ctx, targetInbox, by, onBy, subtasks, onSubtasks, sort, inboxIds = NO_IDS, now = "", addLabel }: { id: SmartView; tasks: readonly ViewTask[]; ctx: ViewContext; targetInbox: List | undefined; by: BoardBy; onBy: (by: BoardBy) => void; subtasks: boolean | undefined; onSubtasks: (shown: boolean) => void; sort: SortChoice; inboxIds?: ReadonlySet<string>; now?: string; addLabel?: string }) {
   const { data } = useAppEnv();
   const smart = useMemo(() => smartBoard(id, tasks, ctx, { inboxIds, now }), [id, tasks, ctx, inboxIds, now]);
-  return <Board data={data} ctx={ctx} tasks={smart.tasks} by={by} onBy={onBy} listId={targetInbox?.id} showList={id !== "inbox" || !ctx.workspaceId} addLabel={addLabel} smart={smart} sort={sort} />;
+  return <Board data={data} ctx={ctx} tasks={smart.tasks} by={by} onBy={onBy} listId={targetInbox?.id} showList={id !== "inbox" || !ctx.workspaceId} addLabel={addLabel} smart={smart} sort={sort} subtasks={subtasks} onSubtasks={onSubtasks} />;
 }
 
 // ── Inbox ────────────────────────────────────────────────────────────────────────────────────
@@ -1020,7 +1020,7 @@ export function ListView({ data, ctx, list, store, toolbar }: { data: AppData; c
       {canvas ? (
         <CanvasView key={list.id} data={data} ctx={ctx} list={list} />
       ) : kanban ? (
-        <Board data={data} ctx={ctx} tasks={data.tasks.filter((t) => t.listId === list.id)} by={list.prefs.boardBy ?? "status"} onBy={(boardBy) => setPrefs({ boardBy })} sort={{ by: sortBy, dir: sortDir, labels: SORT_BY, onChange: (patch) => setPrefs(patch) }} listId={list.id} showList={false} addLabel={`Dodaj do „${list.name}”`} />
+        <Board data={data} ctx={ctx} tasks={data.tasks.filter((t) => t.listId === list.id)} by={list.prefs.boardBy ?? "status"} onBy={(boardBy) => setPrefs({ boardBy })} subtasks={list.prefs.boardSubtasks} onSubtasks={(boardSubtasks) => setPrefs({ boardSubtasks })} sort={{ by: sortBy, dir: sortDir, labels: SORT_BY, onChange: (patch) => setPrefs(patch) }} listId={list.id} showList={false} addLabel={`Dodaj do „${list.name}”`} />
       ) : (
         listBody
       )}

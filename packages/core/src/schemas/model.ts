@@ -96,6 +96,8 @@ export const ViewPrefs = z.object({
   view: z.enum(['list', 'kanban', 'calendar', 'timeline', 'canvas']).optional().catch(undefined),
   /** Kryterium kolumn tablicy (M10). */
   boardBy: z.enum(['status', 'priority', 'weekday', 'tag', 'list', 'custom']).optional().catch(undefined),
+  /** Tablica: karty także z podzadań; brak = domyślnie widoku (`boardSubtasksShown`). */
+  boardSubtasks: z.boolean().optional().catch(undefined),
   /** Nieznana wartość (z nowszej wersji) nie psuje reszty ustawień. */
   groupBy: GroupBy.optional().catch(undefined),
   sortBy: SortBy.optional().catch(undefined),
@@ -117,7 +119,7 @@ export type ViewPrefs = z.infer<typeof ViewPrefs>;
  * Ustawienia widoku zbiorczego (Inbox, Dziś, Zaległe, Nadchodzące): „Lista | Tablica”, kolumny i sortowanie
  * jak w liście; `sortBy` brak / `manual` = domyślna kolejność widoku, inne sortuje w obrębie sekcji / dnia.
  */
-export const SmartViewPrefs = ViewPrefs.pick({ view: true, boardBy: true, columns: true, columnTags: true, sortBy: true, sortDir: true });
+export const SmartViewPrefs = ViewPrefs.pick({ view: true, boardBy: true, boardSubtasks: true, columns: true, columnTags: true, sortBy: true, sortDir: true });
 export type SmartViewPrefs = z.infer<typeof SmartViewPrefs>;
 const smartViewPrefs = SmartViewPrefs.optional().catch(undefined);
 

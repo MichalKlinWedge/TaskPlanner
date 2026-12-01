@@ -20,6 +20,8 @@ import {
   BOARD_BY,
   boardColumns,
   boardDropOps,
+  BOARD_SUBTASKS,
+  boardSubtasksShown,
   isEmptyFilter,
   moveBoardColumnOps,
   removeBoardColumnOps,
@@ -67,6 +69,7 @@ import { mutate } from '@/lib/sync';
 
 const BY_KEY = 'board.by';
 const SORT_KEY = 'board.sort';
+const SUBTASKS_KEY = 'board.subtasks';
 
 type Sort = { by: SortBy; dir: SortDir };
 const MANUAL: Sort = { by: 'manual', dir: 'asc' };
@@ -134,6 +137,18 @@ export default function BoardScreen() {
     }
   };
 
+  // „Podzadania”: lista — `view_prefs`, widok zbiorczy — `settings.views`, tablica przestrzeni — pamięć urządzenia.
+  const [localSubtasks, setLocalSubtasks] = useState<boolean | undefined>(() => Storage.getItemSync(SUBTASKS_KEY) === '1' || undefined);
+  const savedSubtasks = list ? list.prefs.boardSubtasks : view ? data.settings.views[view]?.boardSubtasks : localSubtasks;
+  const setSubtasks = (next: boolean) => {
+    if (list) void mutate('lists', list.id, { view_prefs: { ...list.prefs, boardSubtasks: next } }).catch((e: unknown) => notify(String(e)));
+    else if (view) void updateSettings((s) => ({ views: smartViewsPatch(s.views, view, { boardSubtasks: next }) })).catch((e: unknown) => notify(e instanceof Error ? e.message : String(e)));
+    else {
+      Storage.setItemSync(SUBTASKS_KEY, next ? '1' : '0');
+      setLocalSubtasks(next);
+    }
+  };
+
   const [localSort, setLocalSort] = useState<Sort>(readLocalSort);
   const sort: Sort = list ? { by: list.prefs.sortBy ?? 'manual', dir: list.prefs.sortBy && list.prefs.sortBy !== 'manual' ? (list.prefs.sortDir ?? 'asc') : 'asc' } : view ? smartSort(data, view) : localSort;
   const sortLabels = view ? smartSortOptions(view) : SORT_BY;
@@ -173,6 +188,7 @@ export default function BoardScreen() {
     const smart = view ? smartBoard(view, shown, ctx, { inboxIds, now: minute }) : null;
     return { tasks: smart?.tasks ?? shown, smart };
   }, [data.tasks, listId, view, ctx, inboxIds, minute, filter, today]);
+  const showSubtasks = boardSubtasksShown(savedSubtasks, smart?.options);
   const canAdd = !locked && (!smart || smart.addDue !== undefined);
   const doneNote = smart ? smart.doneNote : '„Gotowe” z ostatnich 7 dni';
   const newListId = list?.id ?? (view ? targetInbox(data, ctx.workspaceId ?? null)?.id : undefined);
@@ -186,8 +202,8 @@ export default function BoardScreen() {
     return tagsForWorkspace(data.tags, space, tasks.flatMap((t) => t.tagIds));
   }, [data.tags, ctx.workspaceId, lists, tasks]);
   const columns = useMemo(
-    () => boardColumns(tasks, by, { today, firstDayOfWeek: ctx.firstDayOfWeek, ...smart?.options, sort: sortOption }, { tags, lists, columns: defs }),
-    [tasks, by, today, ctx.firstDayOfWeek, smart, tags, lists, defs, sortOption],
+    () => boardColumns(tasks, by, { today, firstDayOfWeek: ctx.firstDayOfWeek, ...smart?.options, subtasks: showSubtasks, sort: sortOption }, { tags, lists, columns: defs }),
+    [tasks, by, today, ctx.firstDayOfWeek, smart, showSubtasks, tags, lists, defs, sortOption],
   );
   const [selected, setSelected] = useState<string | null>(null);
   // Na start pierwsza kolumna z wartością (dzień / tag / własna), nie przypięta kolumna bez wartości.
@@ -261,9 +277,9 @@ export default function BoardScreen() {
     return map;
   }, [data.tasks]);
 
-  // Szary wiersz karty: rodzic podzadania (widoki zbiorcze) i lista, gdy tablica ma ich kilka.
+  // Szary wiersz karty: rodzic podzadania i lista, gdy tablica ma ich kilka.
   const cardNote = (task: ViewTask) => {
-    const parent = task.parentId && smart?.options.subtasks ? data.tasks.find((t) => t.id === task.parentId) : undefined;
+    const parent = task.parentId && showSubtasks ? data.tasks.find((t) => t.id === task.parentId) : undefined;
     const name = owner ? undefined : listLabel(data, task.listId);
     return parent ? `↑ ${parent.title}${name ? ` · ${name}` : ''}` : name;
   };
@@ -437,6 +453,7 @@ export default function BoardScreen() {
           <Text style={{ color: p.fg, fontSize: 13 }}>Kolumny: {BOARD_BY[by]}</Text>
         </Pressable>
         <SortChips by={sort.by} dir={sort.dir} labels={sortLabels} onChange={setSort} />
+        <Chip label={BOARD_SUBTASKS.label} selected={showSubtasks} onPress={() => setSubtasks(!showSubtasks)} />
         {by === 'status' && doneNote ? <Text style={{ color: p.muted, fontSize: 12 }}>{doneNote}</Text> : null}
         <ExportChip title={title} rows={() => columns.flatMap((c) => c.tasks.map((task) => ({ task, section: c.label })))} />
       </View>

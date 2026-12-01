@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { taskTagId } from '../ids.ts';
-import { addBoardColumnOps, boardColumnDefs, boardColumns, boardDropOps, boardOrder, moveBoardColumnOps, removeBoardColumnOps, renameBoardColumnOps, taskBoardColumn } from '../kanban.ts';
+import { addBoardColumnOps, boardColumnDefs, boardColumns, boardDropOps, boardOrder, boardSubtasksShown, moveBoardColumnOps, removeBoardColumnOps, renameBoardColumnOps, taskBoardColumn } from '../kanban.ts';
 import { toViewTask, type LocalTaskRow } from '../tasks.ts';
 import type { ViewTask } from '../views.ts';
 
@@ -76,6 +76,14 @@ describe('kolumny', () => {
     ]);
     expect(boardColumns(tasks, 'priority', ctx).map((c) => c.tasks.length)).toEqual([1, 1, 0, 2]);
     expect(boardColumns(tasks, 'list', ctx, { lists: [{ id: 'L1', name: 'Dom', sortKey: 'a' }] }).map((c) => c.key)).toEqual(['L1']);
+  });
+
+  it('przełącznik „Podzadania”: karty podzadań; zapisany wybór ma pierwszeństwo przed domyślnym widoku', () => {
+    expect(boardColumns(tasks, 'status', { ...ctx, subtasks: true })[0]!.tasks.map((x) => x.id)).toEqual(['k0', 'k1', 'a', 'sub']);
+    expect(boardSubtasksShown(undefined)).toBe(false);
+    expect(boardSubtasksShown(undefined, { subtasks: true })).toBe(true);
+    expect(boardSubtasksShown(false, { subtasks: true })).toBe(false);
+    expect(boardSubtasksShown(true, {})).toBe(true);
   });
 
   it('kolejność automatyczna: priorytet, potem termin', () => {

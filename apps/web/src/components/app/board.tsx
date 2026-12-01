@@ -11,7 +11,7 @@
 import { closestCenter, closestCorners, DndContext, KeyboardSensor, PointerSensor, pointerWithin, useDroppable, useSensor, useSensors, type CollisionDetection, type DragEndEvent } from "@dnd-kit/core";
 import { horizontalListSortingStrategy, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { addBoardColumnOps, BOARD_BY, type BoardColumnDef, type TaskOp, boardColumns, boardDropOps, describeRecurrence, moveBoardColumnOps, removeBoardColumnOps, renameBoardColumnOps, isOpen, PRIORITY, relativeDay, tagsForWorkspace, type BoardBy, type BoardColumn, type LocalDate, type SmartBoard, type ViewContext, type ViewTask } from "@taskplanner/core";
+import { addBoardColumnOps, BOARD_BY, type BoardColumnDef, type TaskOp, boardColumns, boardDropOps, BOARD_SUBTASKS, boardSubtasksShown, describeRecurrence, moveBoardColumnOps, removeBoardColumnOps, renameBoardColumnOps, isOpen, PRIORITY, relativeDay, tagsForWorkspace, type BoardBy, type BoardColumn, type LocalDate, type SmartBoard, type ViewContext, type ViewTask } from "@taskplanner/core";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 import { listEditable, type AppData } from "@/lib/app-data";
@@ -130,6 +130,7 @@ function Column({
   listId,
   showList,
   smart,
+  subtasks,
   edit,
   sortRef,
   sortStyle,
@@ -143,6 +144,8 @@ function Column({
   showList: boolean;
   /** Tablica widoku zbiorczego: termin nowych kart, podzadania z nazwą rodzica. */
   smart?: SmartBoard;
+  /** Karty podzadań na tablicy — z nazwą rodzica. */
+  subtasks: boolean;
   edit?: ColumnEdit;
   /** Węzeł i styl kolumny przeciąganej (tryb „Własne”). */
   sortRef?: (node: HTMLElement | null) => void;
@@ -162,7 +165,7 @@ function Column({
   const ids = useMemo(() => visible.map((t) => cardId(column.key, t.id)), [visible, column.key]);
   const tagById = useMemo(() => new Map(data.tags.map((t) => [t.id, t])), [data.tags]);
   const listName = useMemo(() => boardListNames(data, workspaceId), [data, workspaceId]);
-  const parents = useMemo(() => (smart?.options.subtasks ? new Map(all.tasks.map((t) => [t.id, t.title])) : null), [smart, all.tasks]);
+  const parents = useMemo(() => (subtasks ? new Map(all.tasks.map((t) => [t.id, t.title])) : null), [subtasks, all.tasks]);
   const children = useMemo(() => {
     const map = new Map<string, { done: number; total: number }>();
     for (const t of all.tasks) {
@@ -366,6 +369,8 @@ export function Board({
   addLabel,
   smart,
   sort,
+  subtasks,
+  onSubtasks,
 }: {
   data: AppData;
   ctx: ViewContext;
@@ -380,9 +385,14 @@ export function Board({
   smart?: SmartBoard;
   /** Kolejność kart w kolumnach (wspólna z widokiem listy); brak / „Ręcznie” — przeciąganie układa karty. */
   sort?: SortChoice;
+  /** Zapisany wybór „Podzadania” (brak = domyślnie widoku) i jego zmiana; bez `onSubtasks` — bez przełącznika. */
+  subtasks?: boolean;
+  onSubtasks?: (shown: boolean) => void;
 }) {
   const { run, notify } = useTaskActions();
-  const options = smart?.options;
+  const showSubtasks = boardSubtasksShown(subtasks, smart?.options);
+  const smartOptions = smart?.options;
+  const options = useMemo(() => ({ ...smartOptions, subtasks: showSubtasks }), [smartOptions, showSubtasks]);
   // Kryterium (nie „Ręcznie” / „Domyślnie”): karty w kolumnie układa sortowanie, nie przeciąganie.
   const sortKey = sort?.by ?? "manual";
   const sortDir = sort?.dir ?? "asc";
@@ -522,6 +532,12 @@ export function Board({
             onDir={() => sort.onChange({ sortDir: sort.dir === "desc" ? undefined : "desc" })}
           />
         ) : null}
+        {onSubtasks ? (
+          <label className="flex items-center gap-1.5" title={BOARD_SUBTASKS.hint}>
+            <input type="checkbox" checked={showSubtasks} onChange={(e) => onSubtasks(e.target.checked)} data-testid="board-subtasks" />
+            {BOARD_SUBTASKS.label}
+          </label>
+        ) : null}
         {by === "status" && doneNote ? <span className="text-[var(--muted)]">{doneNote}</span> : null}
         {custom && owner ? <span className="text-[var(--muted)]">Kolumny listy „{owner.kind === "inbox" ? "Inbox" : owner.name}” — przeciągnij ⠿, by zmienić kolejność</span> : null}
         <div className="ml-auto flex items-center gap-2">
@@ -552,7 +568,7 @@ export function Board({
         <div className="flex gap-3 overflow-x-auto pb-4 sm:overflow-visible sm:pb-0" data-testid="board">
           {pinned ? (
             <div className="flex shrink-0 sm:pb-4">
-              <Column column={pinned} by={by} data={data} today={ctx.today} listId={listId} showList={showList} smart={smart} />
+              <Column column={pinned} by={by} data={data} today={ctx.today} listId={listId} showList={showList} smart={smart} subtasks={showSubtasks} />
             </div>
           ) : null}
           <div className="flex gap-3 sm:min-w-0 sm:flex-1 sm:overflow-x-auto sm:pb-4" data-testid="board-scroll">
@@ -568,11 +584,12 @@ export function Board({
                   listId={listId}
                   showList={showList}
                   smart={smart}
+                  subtasks={showSubtasks}
                   onRename={(name) => editColumns((current) => renameBoardColumnOps(owner.id, current, c.key, name))}
                   onRemove={() => editColumns((current) => removeBoardColumnOps(owner.id, current, c.key, data.tasks), `Usunięto kolumnę „${c.label}”`)}
                 />
               ) : (
-                <Column key={c.key} column={c} by={by} data={data} today={ctx.today} listId={listId} showList={showList} smart={smart} />
+                <Column key={c.key} column={c} by={by} data={data} today={ctx.today} listId={listId} showList={showList} smart={smart} subtasks={showSubtasks} />
               ),
             )}
           </SortableContext>

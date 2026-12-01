@@ -290,6 +290,23 @@ export function Shell({
     }
   };
 
+  // „Podzadania” na tablicy `#/board` — per przeglądarka (brak zapisu = tylko główne zadania).
+  const [boardSubtasks, setBoardSubtasksState] = useState<boolean | undefined>(() => {
+    try {
+      return localStorage.getItem("tp-board-subtasks") === "1" || undefined;
+    } catch {
+      return undefined;
+    }
+  });
+  const setBoardSubtasks = (shown: boolean) => {
+    setBoardSubtasksState(shown);
+    try {
+      localStorage.setItem("tp-board-subtasks", shown ? "1" : "0");
+    } catch {
+      // Bez pamięci przeglądarki — do odświeżenia.
+    }
+  };
+
   // Sortowanie kart tablicy `#/board` — też per przeglądarka (`{ by, dir }`; brak = „Ręcznie”).
   const [boardSort, setBoardSortState] = useState<{ by: SortBy; dir: SortDir }>(() => {
     try {
@@ -417,6 +434,8 @@ export function Shell({
           tasks={boardTasks}
           by={boardBy}
           onBy={setBoardBy}
+          subtasks={boardSubtasks}
+          onSubtasks={setBoardSubtasks}
           sort={{ ...boardSort, labels: SORT_BY, onChange: setBoardSort }}
           listId={targetInbox?.id}
           showList
