@@ -7,6 +7,7 @@
 import {
   canManageMember,
   inviteLink,
+  inviteResendQuestion,
   memberRoleLabel,
   memberSince,
   OWNER_AFTER,
@@ -61,6 +62,13 @@ function shareInvite(workspace: string, invite: { email: string; token: string }
   const web = webAppUrl();
   const text = `Zapraszam Cię do przestrzeni „${workspace}” w Task Plannerze. Zaloguj się adresem ${invite.email} — zaproszenie czeka w aplikacji${web ? `, albo otwórz link: ${inviteLink(web, invite.token)}` : ''}.`;
   void Share.share({ message: text });
+}
+
+/** Sam link zaproszenia (systemowe „Udostępnij” ma też „Kopiuj”). */
+function shareInviteLink(token: string) {
+  const web = webAppUrl();
+  if (!web) return Alert.alert('Link zaproszenia', 'Brak adresu aplikacji webowej w konfiguracji — wyślij zaproszenie tekstem.');
+  void Share.share({ message: inviteLink(web, token) });
 }
 
 /** Pytanie z przyciskiem wykonania (`destructive` — czerwony). */
@@ -227,12 +235,34 @@ export function SharingSection({ workspaceId, name }: { workspaceId: string; nam
       }), true);
   };
 
-  const inviteMenu = (i: PendingInvite) =>
-    Alert.alert(i.email, i.expired ? 'Zaproszenie wygasło.' : `Ważne do ${date(i.expiresAt)}.`, [
-      ...(i.expired ? [] : [{ text: 'Wyślij link', onPress: () => shareInvite(name, i) }]),
-      { text: 'Cofnij zaproszenie', style: 'destructive' as const, onPress: () => void act(() => revokeInvite(i.id)) },
-      { text: 'Anuluj', style: 'cancel' as const },
-    ]);
+  /** Nowy token i termin dla tego samego adresu i roli (serwer znów powiadamia zaproszonego), potem „Udostępnij” z nowym linkiem. */
+  const resend = (i: PendingInvite) =>
+    confirm('Wysłać ponownie?', inviteResendQuestion(i.email, i.expired), 'Wyślij ponownie', () =>
+      void act(async () => {
+        const { token } = await shareWorkspace(workspaceId, i.email, i.role);
+        shareInvite(name, { email: i.email, token });
+      }),
+    );
+
+  const inviteMenu = async (i: PendingInvite) => {
+    const choice = await pickOption<'send' | 'link' | 'resend' | 'revoke'>(
+      `${i.email} — ${i.expired ? 'zaproszenie wygasło' : `ważne do ${date(i.expiresAt)}`}`,
+      [
+        ...(i.expired
+          ? []
+          : [
+              { label: 'Wyślij link', value: 'send' as const, hint: 'z opisem zaproszenia' },
+              { label: 'Pobierz link udostępnienia', value: 'link' as const, hint: 'sam link — do skopiowania albo wysłania' },
+            ]),
+        { label: 'Wyślij ponownie', value: 'resend' as const, hint: 'nowy link ważny 14 dni, ponowne powiadomienie' },
+        { label: 'Cofnij zaproszenie', value: 'revoke' as const, tone: 'bad' as const },
+      ],
+    );
+    if (choice === 'send') shareInvite(name, i);
+    else if (choice === 'link') shareInviteLink(i.token);
+    else if (choice === 'resend') resend(i);
+    else if (choice === 'revoke') confirm('Cofnąć zaproszenie?', `Wysłany link dla ${i.email} przestanie działać.`, 'Cofnij', () => void act(() => revokeInvite(i.id)), true);
+  };
 
   const leave = () =>
     Alert.alert('Opuścić przestrzeń?', `Zadania z „${name}” znikną z Twoich urządzeń; wrócisz tylko z nowym zaproszeniem.`, [
@@ -291,7 +321,7 @@ export function SharingSection({ workspaceId, name }: { workspaceId: string; nam
         </Pressable>
       ))}
       {sharing?.invites.map((i) => (
-        <Pressable key={i.id} accessibilityRole="button" accessibilityHint="Wyślij link albo cofnij zaproszenie" disabled={busy} onPress={() => inviteMenu(i)} style={[styles.row, { borderTopColor: p.border }]}>
+        <Pressable key={i.id} accessibilityRole="button" accessibilityHint="Wyślij link, wyślij ponownie albo cofnij zaproszenie" disabled={busy} onPress={() => void inviteMenu(i)} style={[styles.row, { borderTopColor: p.border }]}>
           <View style={{ flex: 1 }}>
             <Text style={{ color: p.fg }} numberOfLines={1}>
               {i.email}

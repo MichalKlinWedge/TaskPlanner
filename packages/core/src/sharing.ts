@@ -133,6 +133,21 @@ export function inviteLink(origin: string, token: string): string {
   return `${origin.replace(/\/+$/, '')}${INVITE_PATH}?${INVITE_PARAM}=${encodeURIComponent(token)}`;
 }
 
+/**
+ * Pytanie przed „Wyślij ponownie”: serwer (`share_workspace` z tym samym adresem i rolą) wystawia nowy
+ * token na 14 dni i ponownie powiadamia zaproszonego; wcześniej wysłany link przestaje działać.
+ */
+export function inviteResendQuestion(email: string, expired: boolean): string {
+  return expired
+    ? `Wysłać ponownie zaproszenie dla ${email}? Będzie ważne kolejne 14 dni, a ta osoba znów dostanie powiadomienie.`
+    : `Wysłać ponownie zaproszenie dla ${email}? Będzie ważne kolejne 14 dni, ta osoba znów dostanie powiadomienie, a wcześniej wysłany link przestanie działać.`;
+}
+
+/** Komunikat po „Wyślij ponownie” (`copied` — nowy link trafił do schowka). */
+export function inviteResentText(email: string, copied: boolean): string {
+  return `Zaproszenie dla ${email} wysłane ponownie — czeka w aplikacji tej osoby${copied ? ', a nowy link jest w schowku' : ''}.`;
+}
+
 /** Token z adresu (`?invite=…`) albo `null`. */
 export function inviteTokenFrom(url: string): string | null {
   try {

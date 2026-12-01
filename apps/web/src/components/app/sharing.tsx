@@ -13,6 +13,8 @@ import {
   GUEST_ACCESS_HINT,
   GUEST_ACCESS_NOTE,
   inviteLink,
+  inviteResendQuestion,
+  inviteResentText,
   memberRoleLabel,
   memberSince,
   OWNER_AFTER,
@@ -170,6 +172,16 @@ export function SharingPanel({
     });
   };
 
+  /** Nowy token i termin dla tego samego adresu i roli (serwer znów powiadamia zaproszonego); nowy link do schowka. */
+  const resend = (pending: PendingInvite) => {
+    if (!window.confirm(inviteResendQuestion(pending.email, pending.expired))) return;
+    void act(async () => {
+      const { token } = await shareWorkspace(workspaceId, pending.email, pending.role);
+      const copied = await copy(inviteLink(window.location.origin, token));
+      setInfo(inviteResentText(pending.email, copied));
+    });
+  };
+
   const setAccess = (listId: string, guestAccess: GuestAccess) =>
     store.mutate("lists", listId, { guest_access: guestAccess }).catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
 
@@ -252,7 +264,7 @@ export function SharingPanel({
             <OfferRow key={o.id} offer={o} canCancel={owner && (o.mine || !!me?.primary)} busy={busy} onCancel={() => void act(() => cancelOwnershipOffer(o.id), "Propozycja wycofana.")} />
           ))}
           {sharing.invites.map((i) => (
-            <InviteRow key={i.id} invite={i} busy={busy} onRevoke={() => void act(() => revokeInvite(i.id))} onCopied={setInfo} />
+            <InviteRow key={i.id} invite={i} busy={busy} onRevoke={() => void act(() => revokeInvite(i.id))} onResend={() => resend(i)} onCopied={setInfo} />
           ))}
         </ul>
       ) : null}
@@ -393,9 +405,21 @@ function OwnershipSection({
   );
 }
 
-function InviteRow({ invite, busy, onRevoke, onCopied }: { invite: PendingInvite; busy: boolean; onRevoke: () => void; onCopied: (text: string) => void }) {
+function InviteRow({
+  invite,
+  busy,
+  onRevoke,
+  onResend,
+  onCopied,
+}: {
+  invite: PendingInvite;
+  busy: boolean;
+  onRevoke: () => void;
+  onResend: () => void;
+  onCopied: (text: string) => void;
+}) {
   return (
-    <li className="flex flex-wrap items-center gap-2 py-2">
+    <li className="flex flex-wrap items-center gap-2 py-2" data-testid="scope-invite">
       <span className="min-w-0 flex-1 truncate">
         {invite.email}
         <span className="ml-2 text-xs opacity-60">
@@ -407,11 +431,15 @@ function InviteRow({ invite, busy, onRevoke, onCopied }: { invite: PendingInvite
         <Button
           kind="ghost"
           disabled={busy}
+          title="Link do wysłania tej osobie — otwiera zaproszenie po zalogowaniu jej adresem"
           onClick={() => void copy(inviteLink(window.location.origin, invite.token)).then((ok) => ok && onCopied(`Link dla ${invite.email} skopiowany do schowka.`))}
         >
           Kopiuj link
         </Button>
       ) : null}
+      <Button kind="ghost" disabled={busy} title="Nowy link ważny 14 dni i ponowne powiadomienie zaproszonej osoby" onClick={onResend}>
+        Wyślij ponownie
+      </Button>
       <Button kind="ghost" disabled={busy} onClick={() => window.confirm(`Unieważnić zaproszenie dla ${invite.email}? Wysłany link przestanie działać.`) && onRevoke()}>
         Unieważnij
       </Button>

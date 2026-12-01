@@ -5,6 +5,8 @@ import {
   canEditScope,
   canManageMember,
   inviteLink,
+  inviteResendQuestion,
+  inviteResentText,
   inviteTokenFrom,
   listAccess,
   listShareBadge,
@@ -32,6 +34,13 @@ describe('współdzielenie przestrzeni', () => {
     expect(inviteTokenFrom('https://app.example/?invite=krotki')).toBeNull();
     expect(inviteTokenFrom('https://app.example/?invite=<script>alert(1)</script>xxxxxxxx')).toBeNull();
     expect(inviteTokenFrom('nie-adres')).toBeNull();
+  });
+
+  it('ponowne wysłanie zaproszenia: pytanie i komunikat', () => {
+    expect(inviteResendQuestion('jan@example.com', false)).toContain('wcześniej wysłany link przestanie działać');
+    expect(inviteResendQuestion('jan@example.com', true)).not.toContain('link');
+    expect(inviteResentText('jan@example.com', true)).toBe('Zaproszenie dla jan@example.com wysłane ponownie — czeka w aplikacji tej osoby, a nowy link jest w schowku.');
+    expect(inviteResentText('jan@example.com', false)).toBe('Zaproszenie dla jan@example.com wysłane ponownie — czeka w aplikacji tej osoby.');
   });
 
   it('podgląd nie zmienia danych', () => {
