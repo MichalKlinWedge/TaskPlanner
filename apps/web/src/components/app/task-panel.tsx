@@ -466,7 +466,7 @@ function TaskDetails({ task, trash }: { task: ViewTask; trash?: TrashPreview<Tra
         {children.length ? (
           <ul className="divide-y divide-[var(--line)]">
             {children.map((c) => (
-              <TaskItem key={c.id} task={c} today={today} />
+              <TaskItem key={c.id} task={c} today={today} selectable={false} />
             ))}
           </ul>
         ) : null}

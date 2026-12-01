@@ -1,4 +1,5 @@
 [
+  {"version":"0.52.3.2","kind":"z","date":"2026-12-01","title":"Zadania: klik w podzadanie w panelu zadania tylko je otwiera — nie zaznacza go i nie pokazuje paska akcji grupowych"},
   {"version":"0.52.3.1","kind":"z","date":"2026-12-01","title":"Dokumenty: klik w zadanie w „Powiązanych zadaniach” tylko je otwiera — nie zaznacza go i nie pokazuje paska akcji grupowych"},
   {"version":"0.52.3.0","kind":"w","date":"2026-12-01","title":"Dokumenty: na liście dokumentów data dodania i znaczek autora przy nazwie"},
   {"version":"0.52.2.0","kind":"w","date":"2026-12-01","title":"Dokumenty: w panelu dokumentu „+ Powiąż” wiąże zadanie (wymaga / tworzy / dotyczy), a pod zadaniem można zmienić wymagany status albo je odłączyć"},

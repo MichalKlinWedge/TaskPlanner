@@ -220,7 +220,7 @@ export interface TaskItemProps {
   columnTags?: ReadonlySet<string> | null;
   /** Szerokości kolumn ustawione w nagłówku (`useListWidths`); brak = domyślne. */
   widths?: ColumnWidths;
-  /** `false` — wiersz poza widokiem (np. „Powiązane zadania” w panelu dokumentu): klik tylko otwiera, bez zaznaczania do operacji grupowych. */
+  /** `false` — wiersz poza widokiem (podzadania w panelu zadania, „Powiązane zadania” w panelu dokumentu): klik tylko otwiera, bez zaznaczania do operacji grupowych. */
   selectable?: boolean;
 }
 
