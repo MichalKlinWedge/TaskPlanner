@@ -6,7 +6,7 @@
  * (`names.rules` = reguły z lokalnej bazy) — inni widzą samą usługę.
  */
 import { shortDate } from './format.ts';
-import { PRIORITY, TASK_DOCUMENT_ROLE, TASK_FIELD, TASK_STATUS } from './labels.ts';
+import { DOCUMENT_KIND, DOCUMENT_RELATION, DOCUMENT_STATUS, PRIORITY, TASK_DOCUMENT_ROLE, TASK_FIELD, TASK_STATUS } from './labels.ts';
 import { pluginDef } from './plugins/catalog.ts';
 import type { LocalDate } from './schemas/primitives.ts';
 
@@ -97,7 +97,7 @@ const DOCUMENT_FIELDS = new Set(['doc_linked', 'doc_unlinked', 'doc_waived', 'do
  * i źródło, np. nowe zadanie z tagami) to jeden wpis; tagi są w nim zebrane w jedną linię. Kolejność ręczna
  * i puste pola nowego zadania są pomijane.
  */
-export function activityEntries(rows: readonly ActivityRow[], names: ActivityNames): ActivityEntry[] {
+function groupRows(rows: readonly ActivityRow[]): ActivityRow[][] {
   const groups: ActivityRow[][] = [];
   const key = (r: ActivityRow) => `${r.at}|${JSON.stringify(r.source ?? null)}`;
   for (const row of rows) {
@@ -105,7 +105,11 @@ export function activityEntries(rows: readonly ActivityRow[], names: ActivityNam
     if (last && key(last[0]!) === key(row)) last.push(row);
     else groups.push([row]);
   }
-  return groups.flatMap((group) => {
+  return groups;
+}
+
+export function activityEntries(rows: readonly ActivityRow[], names: ActivityNames): ActivityEntry[] {
+  return groupRows(rows).flatMap((group) => {
     const lines: string[] = [];
     const added: string[] = [];
     const removed: string[] = [];
@@ -127,5 +131,95 @@ export function activityEntries(rows: readonly ActivityRow[], names: ActivityNam
     if (removed.length) lines.push(`${removed.length > 1 ? 'Usunięto tagi' : 'Usunięto tag'}: ${removed.join(', ')}`);
     if (!lines.length) return [];
     return [{ id: group[0]!.id, at: group[0]!.at, created, by: sourceText(group[0]!.source, names), lines }];
+  });
+}
+
+// ── Historia dokumentu (D3) ──────────────────────────────────────────────────────────────────
+
+export interface DocumentActivityNames {
+  people: ReadonlyMap<string, string>;
+  /** Foldery: id → nazwa (folder projektu = nazwa projektu). */
+  folders: ReadonlyMap<string, string>;
+  /** Dokumenty: id → tytuł (do relacji). */
+  documents: ReadonlyMap<string, string>;
+}
+
+const DOCUMENT_FIELD: Record<string, string> = {
+  kind: 'Rodzaj',
+  title: 'Nazwa',
+  number: 'Numer',
+  status: 'Status',
+  folder_id: 'Folder',
+  owner_id: 'Odpowiedzialny',
+  due_date: 'Potrzebny do',
+  valid_until: 'Ważny do',
+  description_md: 'Opis',
+  current_version_id: 'Bieżąca wersja',
+};
+
+function documentFieldText(field: string, v: unknown, names: DocumentActivityNames): string {
+  if (field === 'deleted_at') return v ? 'w koszu' : 'przywrócony';
+  if (v === null || v === undefined || v === '') return '—';
+  if (field === 'status') return DOCUMENT_STATUS[v as keyof typeof DOCUMENT_STATUS] ?? String(v);
+  if (field === 'kind') return DOCUMENT_KIND[v as keyof typeof DOCUMENT_KIND] ?? String(v);
+  if (field === 'folder_id') return names.folders.get(String(v)) ?? 'inny folder';
+  if (field === 'owner_id') return names.people.get(String(v)) ?? 'usunięty współpracownik';
+  if (field === 'due_date' || field === 'valid_until') return shortDate(String(v) as LocalDate);
+  if (field === 'description_md') return 'zmieniony';
+  if (field === 'current_version_id') return 'zmieniona';
+  return typeof v === 'object' ? JSON.stringify(v) : String(v);
+}
+
+const relationKey = (r: unknown) => `${String(object(r).kind)}:${String(object(r).id)}`;
+
+/** Zmiana listy relacji jako dodane / usunięte (w jednym wierszu jest stan po zmianie, poprzedni — w starszym wierszu). */
+function relationLines(after: unknown, before: unknown, names: DocumentActivityNames): string[] {
+  const list = (v: unknown) => (Array.isArray(v) ? v : []);
+  const prev = new Set(list(before).map(relationKey));
+  const next = new Set(list(after).map(relationKey));
+  const text = (r: unknown) => {
+    const { kind, id } = object(r);
+    const label = DOCUMENT_RELATION[kind as keyof typeof DOCUMENT_RELATION]?.out ?? String(kind);
+    return `${label} „${names.documents.get(String(id)) ?? 'dokument'}”`;
+  };
+  return [
+    ...list(after).filter((r) => !prev.has(relationKey(r))).map((r) => `Relacja dodana: ${text(r)}`),
+    ...list(before).filter((r) => !next.has(relationKey(r))).map((r) => `Relacja usunięta: ${text(r)}`),
+  ];
+}
+
+const VERSION_TEXT: Record<string, string> = { version_added: 'Nowa wersja', version_removed: 'Wersja usunięta', version_restored: 'Wersja przywrócona' };
+
+/**
+ * Historia dokumentu: wiersze `activity_log` dokumentu (zmienione pola `documents` i wersje) od najnowszych →
+ * wpisy. Relacje są zapisane jako cały stan pola, więc różnicę liczy się względem starszego wiersza.
+ */
+export function documentActivityEntries(rows: readonly ActivityRow[], names: DocumentActivityNames): ActivityEntry[] {
+  const sourceNames: ActivityNames = { lists: new Map(), people: names.people, rules: new Map() };
+  // Poprzedni stan relacji dla każdego wiersza (wiersze od najnowszych → szukamy starszego z `relations`).
+  const before = new Map<number, unknown>();
+  let older: unknown = [];
+  for (const row of [...rows].reverse()) {
+    if ('relations' in row.changes) {
+      before.set(row.id, older);
+      older = row.changes.relations;
+    }
+  }
+  return groupRows(rows).flatMap((group) => {
+    const lines: string[] = [];
+    let created = false;
+    for (const row of [...group].reverse()) {
+      const { changes } = row;
+      const creation = 'kind' in changes && 'title' in changes && 'folder_id' in changes;
+      created ||= creation;
+      for (const [field, v] of Object.entries(changes)) {
+        if (field === 'sort_key' || (creation && (field === 'kind' || field === 'current_version_id'))) continue;
+        if (field in VERSION_TEXT) lines.push(`${VERSION_TEXT[field]}: ${String(object(v).name ?? 'plik')}`);
+        else if (field === 'relations') lines.push(...relationLines(v, before.get(row.id), names));
+        else lines.push(`${DOCUMENT_FIELD[field] ?? (field === 'deleted_at' ? 'Dokument' : field)}: ${documentFieldText(field, v, names)}`);
+      }
+    }
+    if (!lines.length) return [];
+    return [{ id: group[0]!.id, at: group[0]!.at, created, by: sourceText(group[0]!.source, sourceNames), lines }];
   });
 }

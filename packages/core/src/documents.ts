@@ -11,7 +11,7 @@ import { attachmentView, linkName, storageFileName } from './attachments.ts';
 import { addDays } from './dates.ts';
 import { compareText } from './format.ts';
 import { uuidv5, uuidv7 } from './ids.ts';
-import type { AttachmentPreview } from './schemas/model.ts';
+import type { AttachmentPreview, DocumentRelations, EmailMeta } from './schemas/model.ts';
 import type { DocumentKind, DocumentStatus, LocalDate } from './schemas/primitives.ts';
 import type { TaskOp } from './tasks.ts';
 
@@ -66,6 +66,12 @@ export interface DocItem {
   dueDate: LocalDate | null;
   validUntil: LocalDate | null;
   descriptionMd: string | null;
+  /** Relacje do innych dokumentów (D3: wątek maili, „zastępuje”, „wynika z”, „załącznik do”). */
+  relations: DocumentRelations;
+  /** Nagłówki maila (`kind = email`). */
+  email: EmailMeta | null;
+  /** Wyciąg treści maila (≤ 2 000 znaków). */
+  excerpt: string | null;
   currentVersionId: string | null;
   sortKey: string;
   createdAt: string | null;
@@ -113,6 +119,9 @@ export const documentFromRow = (r: Row): DocItem => ({
   dueDate: str(r.due_date) as LocalDate | null,
   validUntil: str(r.valid_until) as LocalDate | null,
   descriptionMd: str(r.description_md),
+  relations: json<DocumentRelations>(r.relations) ?? [],
+  email: json<EmailMeta>(r.email),
+  excerpt: str(r.excerpt),
   currentVersionId: str(r.current_version_id),
   sortKey: str(r.sort_key) ?? 'n',
   createdAt: str(r.created_at),

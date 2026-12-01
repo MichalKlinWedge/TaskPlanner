@@ -7,7 +7,7 @@ import type { BackupTable } from './backup.ts';
 import type { UnplacedReason } from './day-planner.ts';
 import type { FocusPhase } from './focus.ts';
 import type { PluginEvent } from './plugins/events.ts';
-import type { DocumentKind, DocumentStatus, IsoWeekday, ListKind, Priority, ProjectStatus, ReminderKind, RequiredDocumentStatus, TaskDocumentRole, TaskStatus } from './schemas/primitives.ts';
+import type { DocumentKind, DocumentRelationKind, DocumentStatus,IsoWeekday, ListKind, Priority, ProjectStatus, ReminderKind, RequiredDocumentStatus, TaskDocumentRole, TaskStatus } from './schemas/primitives.ts';
 
 export const PRIORITY: Record<Priority, { label: string; short: string; color: string }> = {
   1: { label: 'Krytyczny', short: '!1', color: '#dc2626' },
@@ -60,6 +60,14 @@ export const REQUIRED_DOCUMENT_STATUS: Record<RequiredDocumentStatus, string> = 
   draft: 'jest (dowolny status)',
   review: 'do akceptacji lub gotowy',
   ready: 'gotowy',
+};
+
+/** Relacje dokumentów: `out` = ten dokument → wskazany, `in` = jak widać ją u wskazanego. */
+export const DOCUMENT_RELATION: Record<DocumentRelationKind, { out: string; in: string; hint: string }> = {
+  reply_to: { out: 'Odpowiedź na', in: 'Odpowiedzi', hint: 'Mail odpowiada na inny mail (z nagłówków wiadomości).' },
+  supersedes: { out: 'Zastępuje', in: 'Zastąpiony przez', hint: 'Nowszy dokument zastępuje starszy — starszy dostaje status „Nieaktualny”.' },
+  derived_from: { out: 'Wynika z', in: 'Na jego podstawie', hint: 'Dokument powstał na podstawie innego (np. protokół z maila).' },
+  attachment_of: { out: 'Załącznik do', in: 'Załączniki', hint: 'Plik był załącznikiem maila.' },
 };
 
 export const DOCUMENT_KIND: Record<DocumentKind, string> = {

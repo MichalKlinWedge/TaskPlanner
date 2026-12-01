@@ -1,13 +1,14 @@
 "use client";
 
 /**
- * Dokumenty projektu (SPECYFIKACJA M23, etap D1): `#/docs` i `#/docs/<folder>`. Drzewo folderów
+ * Dokumenty projektu (SPECYFIKACJA M23, etapy D1–D3): `#/docs` i `#/docs/<folder>`. Drzewo folderów
  * przestrzeni (folder główny każdego projektu ma jego nazwę) z folderami inteligentnymi, lista
  * dokumentów folderu, panel dokumentu z polami, statusem i wersjami. Pliki wersji idą zwykłą kolejką
  * plików (`AttachmentsProvider` → `document_versions` po wysyłce), więc działa offline. Przeciąganie:
  * pliki z systemu na folder (nowe dokumenty) albo na dokument (nowa wersja), dokumenty i foldery na
  * folder w drzewie (przeniesienie). Dostęp: folder projektu jak lista (`listEditable`), folder
- * przestrzeni jak rola w przestrzeni.
+ * przestrzeni jak rola w przestrzeni. Pliki `.eml` (przeciągnięte albo „✉️ Maile”) to import maili
+ * (`lib/email-import.ts`); panel maila, relacje i historia — `document-extras.tsx`.
  */
 import {
   DOCUMENT_KIND,
@@ -57,11 +58,13 @@ import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, t
 
 import { listEditable, type AppData } from "@/lib/app-data";
 import { useDocuments, type DocumentsData } from "@/lib/documents";
+import { isEmailFile, prepareEmailImport } from "@/lib/email-import";
 import { useLocalQuery } from "@/lib/local-store";
 import { routeHash } from "@/lib/route";
 
 import { useAppEnv } from "./app-env";
 import { PreviewDialog, useAttachments } from "./attachments";
+import { DocumentHistory, EmailSection, RelationsSection } from "./document-extras";
 import { useTaskActions } from "./task-item";
 import { Button, CommitInput, Input, Select } from "./ui";
 
@@ -179,7 +182,7 @@ export function DocumentsView({ id }: { id?: string }) {
 }
 
 function DocumentsScreen({ id, workspaceId, docs, picker }: { id?: string; workspaceId: string; docs: DocumentsData; picker: ReactNode }) {
-  const { data, today } = useAppEnv();
+  const { data, today, store } = useAppEnv();
   const { run, notify } = useTaskActions();
   const api = useAttachments();
   const canEdit = useCanEdit(data, workspaceId);
@@ -201,6 +204,7 @@ function DocumentsScreen({ id, workspaceId, docs, picker }: { id?: string; works
   const [selected, setSelected] = useState<string | null>(null);
   const [adding, setAdding] = useState<null | "folder" | "link" | "note" | "required">(null);
   const picker2 = useRef<HTMLInputElement>(null);
+  const mailPicker = useRef<HTMLInputElement>(null);
 
   const workspace = data.workspaces.find((w) => w.id === workspaceId);
   const folderEditable = node ? canEdit(node.listId) : !smart && canEdit(null);
@@ -215,7 +219,10 @@ function DocumentsScreen({ id, workspaceId, docs, picker }: { id?: string; works
     if (!canEdit(target.listId)) return notify("Ten folder jest tylko do podglądu.");
     const problems = files.map((f) => fileProblem({ name: f.name, mime: f.type, size: f.size })).filter(Boolean);
     if (problems.length) notify(problems.join(" "));
-    const ok = files.filter((f) => !fileProblem({ name: f.name, mime: f.type, size: f.size }));
+    const all = files.filter((f) => !fileProblem({ name: f.name, mime: f.type, size: f.size }));
+    const mails = all.filter(isEmailFile);
+    if (mails.length) await importEmails(target, mails);
+    const ok = all.filter((f) => !isEmailFile(f));
     if (!ok.length) return;
     const created = ok.map((f) => ({
       file: f,
@@ -240,6 +247,24 @@ function DocumentsScreen({ id, workspaceId, docs, picker }: { id?: string; works
         },
       ]);
     if (created.length === 1) setSelected(created[0]!.doc.id);
+  };
+
+  /** Maile `.eml`: dokument maila + dokumenty załączników, potem pliki do kolejki; maile już obecne pomija. */
+  const importEmails = async (target: FolderNode, files: readonly File[]) => {
+    const batch = await prepareEmailImport(store, files, target, workspaceId);
+    if (batch.problems.length) notify(batch.problems.join(" "));
+    const skipped = batch.skipped ? ` (${plural(batch.skipped, ["mail już był", "maile już były", "maili już było"])})` : "";
+    if (!batch.added.length) {
+      if (batch.skipped) notify(`Nic nowego${skipped}.`);
+      return;
+    }
+    const saved = await run(batch.ops, {
+      text: `Zaimportowano ${plural(batch.added.length, ["mail", "maile", "maili"])} do „${target.name}”${skipped}`,
+      undo: batch.undo,
+    });
+    if (!saved) return;
+    for (const [documentId, files] of batch.files) await api.addDocumentFiles(documentId, files);
+    if (batch.added.length === 1) setSelected(batch.added[0]!);
   };
 
   const moveDocs = (ids: readonly string[], target: FolderNode) => {
@@ -398,6 +423,21 @@ function DocumentsScreen({ id, workspaceId, docs, picker }: { id?: string; works
                       <Button className="px-2 py-1 text-xs" onClick={() => picker2.current?.click()}>
                         📎 Pliki
                       </Button>
+                      <Button className="px-2 py-1 text-xs" onClick={() => mailPicker.current?.click()} title="Import wiadomości .eml (np. przeciągniętych z programu pocztowego) — każdy mail to dokument, załączniki osobno">
+                        ✉️ Maile
+                      </Button>
+                      <input
+                        ref={mailPicker}
+                        type="file"
+                        multiple
+                        hidden
+                        accept=".eml,message/rfc822"
+                        aria-label="Wybierz maile .eml"
+                        onChange={(e) => {
+                          void addFiles(node, [...(e.target.files ?? [])]);
+                          e.target.value = "";
+                        }}
+                      />
                       <Button className="px-2 py-1 text-xs" onClick={() => setAdding("link")}>
                         🔗 Link
                       </Button>
@@ -514,6 +554,7 @@ function DocumentsScreen({ id, workspaceId, docs, picker }: { id?: string; works
               canEdit={canEdit}
               onClose={() => setSelected(null)}
               onMove={(target) => moveDocs([doc.id], target)}
+              onOpen={setSelected}
               onAddVersions={(files) => void addVersions(doc, files)}
             />
           ) : null}
@@ -737,6 +778,7 @@ function DocPanel({
   onClose,
   onMove,
   onAddVersions,
+  onOpen,
 }: {
   doc: DocItem;
   docs: DocumentsData;
@@ -746,6 +788,7 @@ function DocPanel({
   onClose: () => void;
   onMove: (target: FolderNode) => void;
   onAddVersions: (files: File[]) => void;
+  onOpen: (id: string) => void;
 }) {
   const { run, notify } = useTaskActions();
   const api = useAttachments();
@@ -801,6 +844,7 @@ function DocPanel({
           .join(" / ")}
         {doc.updatedAt ? ` · zmieniono ${when(doc.updatedAt)}` : ""}
       </p>
+      {doc.kind === "email" ? <EmailSection doc={doc} docs={docs} onOpen={onOpen} /> : null}
 
       <div className="grid grid-cols-2 gap-2 text-sm">
         <label className="col-span-2 flex flex-col gap-1">
@@ -853,7 +897,7 @@ function DocPanel({
       </div>
 
       <label className="flex flex-col gap-1 text-sm">
-        <span className="text-xs font-medium">{doc.kind === "note" ? "Treść" : "Opis"}</span>
+        <span className="text-xs font-medium">{doc.kind === "note" ? "Treść" : doc.kind === "email" ? "Notatka" : "Opis"}</span>
         <textarea
           className="min-h-24 rounded-md border border-[var(--line)] bg-transparent px-2 py-1.5 text-sm"
           value={description ?? doc.descriptionMd ?? ""}
@@ -988,6 +1032,9 @@ function DocPanel({
           ) : null}
         </section>
       ) : null}
+
+      <RelationsSection doc={doc} docs={docs} editable={editable} canEdit={canEdit} onOpen={onOpen} />
+      <DocumentHistory doc={doc} docs={docs} tree={tree} />
 
       {editable ? (
         <div className="flex gap-2">
