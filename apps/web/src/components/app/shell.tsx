@@ -22,6 +22,7 @@ import { dropClip, pendingClip } from "@/lib/web-clip";
 import { AppEnvProvider, useAppEnv, visibleTaskIds, type TaskPanelMode } from "./app-env";
 import { Board } from "./board";
 import { CalendarScreen } from "./calendar";
+import { confirmTrash } from "./choice-dialog";
 import { DayPlan } from "./day-plan";
 import { CommandPalette, ShortcutsDialog, type PaletteMode, type PalettePick } from "./command-palette";
 import { TaskExportButton } from "./export";
@@ -946,11 +947,12 @@ function useBulk(selected: readonly string[]) {
   const { data, today, timeZone, userId } = useAppEnv();
   const { run, notify } = useTaskActions();
   return useCallback(
-    (action: BulkAction, label: string) => {
+    async (action: BulkAction, label: string) => {
       const tasks = data.tasks.filter((t) => selected.includes(t.id));
       if (!tasks.length) return notify("Najpierw zaznacz zadanie (klik albo J / K).");
       const { ops, undo } = bulkTaskOps(tasks, data.tasks, action, { today, now: new Date(), timeZone, tagScope: { userId, tags: data.tags } });
       if (!ops.length || (action.kind === "assignee" && ops.length === (action.prepare?.length ?? 0))) return notify("Nic do zmiany.");
+      if (action.kind === "delete" && !(await confirmTrash(tasks.map((t) => t.title), ops.length - tasks.length))) return;
       void run(ops, { text: `${label}: ${tasks.length === 1 ? `„${tasks[0]!.title}”` : plural(tasks.length, ["zadanie", "zadania", "zadań"])}`, undo });
     },
     [data.tasks, data.tags, userId, selected, today, timeZone, run, notify],

@@ -20,6 +20,7 @@ import {
   dailySummary,
   capitalized,
   dayLabel,
+  descendants,
   daysBetween,
   isEmptyFilter,
   localDateAt,
@@ -58,6 +59,7 @@ import type { Route } from "@/lib/route";
 import { useOnline } from "@/lib/use-online";
 
 import { useAppEnv } from "./app-env";
+import { confirmTrash } from "./choice-dialog";
 import { DayPlan } from "./day-plan";
 import { FilterBar } from "./filter-bar";
 import { QuickAdd } from "./quick-add";
@@ -159,6 +161,9 @@ function useReviewSession(kind: ReviewKind) {
     void store.mutateMany([reviewFinishOp(id, { ...reviewStats(log, { today }), ...(summary && { summary }) }, new Date())]).catch(() => undefined);
   };
 }
+
+/** Decyzja „Do kosza” w przeglądzie — najpierw pytanie (z liczbą podzadań, które pójdą razem z zadaniem). */
+const confirmReviewTrash = (all: readonly ViewTask[], task: ViewTask): Promise<boolean> => confirmTrash([task.title], descendants(all, task.id).length);
 
 /**
  * Decyzja przeglądu → operacje z „Cofnij”; `false` = nic do zmiany (np. „Dziś” przy dzisiejszym),
@@ -289,15 +294,16 @@ export function DailyReview({ ctx, settings, onExit, navigate }: { ctx: ViewCont
     setIndex(to);
     if (openTaskId) openTask(queue[to]?.task.id ?? null, openTaskMode);
   };
-  const apply = (action: ReviewAction) => {
+  const apply = async (action: ReviewAction) => {
     if (!task) return;
     setPicking(false);
+    if (action.kind === "delete" && !(await confirmReviewTrash(data.tasks, task))) return;
     const decided = decide(task, action);
     if (decided === null) return;
     if (decided || action.kind === "today") setLog((l) => [...l, { task: item!.task, action }]);
     go(index + 1);
   };
-  const pick = (kind: Kind) => (kind === "date" ? setPicking(true) : apply({ kind } as ReviewAction));
+  const pick = (kind: Kind) => (kind === "date" ? setPicking(true) : void apply({ kind } as ReviewAction));
 
   useEffect(() => {
     if (done) finish(log);
@@ -560,15 +566,16 @@ export function WeeklyReview({ ctx, onExit, navigate }: { ctx: ViewContext; onEx
   // Zadania już rozstrzygnięte w tym przeglądzie — klawisz wciśnięty, zanim lista się odświeżyła,
   // trafia w następne zadanie, a nie drugi raz w to samo.
   const decided = useRef(new Set<string>());
-  const act = (task: ViewTask, action: ReviewAction) => {
+  const act = async (task: ViewTask, action: ReviewAction) => {
     setPicking(null);
+    if (action.kind === "delete" && !(await confirmReviewTrash(data.tasks, task))) return;
     const result = decide(task, action);
     if (result) {
       decided.current.add(task.id);
       setLog((l) => [...l, { task, action }]);
     }
   };
-  const pickFor = (task: ViewTask) => (kind: Kind) => (kind === "date" ? setPicking(task.id) : act(task, { kind } as ReviewAction));
+  const pickFor = (task: ViewTask) => (kind: Kind) => (kind === "date" ? setPicking(task.id) : void act(task, { kind } as ReviewAction));
 
   // Klawisze 1–6 działają tylko na zadaniu otwartym w panelu (kroki Inbox, zaległe); Enter bez panelu otwiera pierwsze nierozstrzygnięte.
   const keyed = step === "inbox" ? review.inbox : step === "overdue" ? review.overdue : [];

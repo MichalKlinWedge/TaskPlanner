@@ -8,6 +8,7 @@ import { listEditable } from "@/lib/app-data";
 import { purgeFromTrash } from "@/lib/trash";
 
 import { useAppEnv } from "./app-env";
+import { confirmDanger } from "./choice-dialog";
 import { useTaskActions } from "./task-item";
 import { Button } from "./ui";
 
@@ -19,7 +20,7 @@ export function PurgeButton({ task, inside }: { task: TrashedTask; inside: numbe
   const purge = async () => {
     const shared = (data.workspaces.find((w) => w.id === task.workspaceId)?.members ?? 1) > 1;
     const question = purgeQuestion(task.title, inside, shared);
-    if (!window.confirm(`${question.title}\n\n${question.text}`)) return;
+    if (!(await confirmDanger({ title: question.title, message: question.text, confirm: "Usuń na stałe" }))) return;
     setBusy(true);
     try {
       await purgeFromTrash(store, task.id);

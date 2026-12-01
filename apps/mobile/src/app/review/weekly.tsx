@@ -12,6 +12,7 @@ import {
   aiAccountReady,
   capitalized,
   dayLabel,
+  descendants,
   isEmptyFilter,
   matchesFilter,
   needsDecision,
@@ -32,7 +33,7 @@ import { useCallback, useMemo, useRef, useState, type ComponentRef, type ReactNo
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useTaskActions } from '@/components/actions';
+import { confirmTrash, useTaskActions } from '@/components/actions';
 import { useConfirmLeave } from '@/components/confirm-leave';
 import { FilterBar } from '@/components/filter-bar';
 import { STATE_LABEL, useStateColors } from '@/components/habits';
@@ -125,6 +126,7 @@ export default function WeeklyReviewScreen() {
     if (decide(task, action)) setLog((l) => [...l, { task, action }]);
   };
   const pickFor = (task: ViewTask) => async (kind: ReviewKindKey) => {
+    if (kind === 'delete' && !(await confirmTrash([task.title], descendants(data.tasks, task.id).length))) return;
     if (kind !== 'date') return act(task, { kind } as ReviewAction);
     const date = await pickDate({ title: 'Nowy termin', value: addDays(today, 2), today });
     if (date) act(task, { kind: 'date', date });

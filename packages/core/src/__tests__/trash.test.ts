@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { purgeErrorText, purgeQuestion, toTrashedTask, trashedWith, trashListLabel, trashPreview, trashRoots, trashSince, type TrashedTask } from '../trash.ts';
+import { purgeErrorText, purgeQuestion, toTrashedTask, trashedWith, trashListLabel, trashPreview, trashQuestion, trashRoots, trashSince, type TrashedTask } from '../trash.ts';
 
 const AT = '2026-11-20T10:00:00.000Z';
 /** Ten sam moment w zapisie serwera (po synchronizacji). */
@@ -106,6 +106,19 @@ describe('kosz', () => {
 
   it('pętla rodziców w uszkodzonych danych nie zawiesza podglądu', () => {
     expect(trashPreview([task('x', 'y', AT), task('y', 'x', AT)], 'x', alive)?.task.id).toBe('x');
+  });
+
+  it('przeniesienie do kosza: pytanie', () => {
+    expect(trashQuestion(['A'])).toEqual({
+      title: 'Przenieść „A” do kosza?',
+      text: 'Zadanie trafi do kosza na 30 dni — do tego czasu można je stamtąd przywrócić.',
+      confirm: 'Przenieś do kosza',
+    });
+    expect(trashQuestion(['A'], 2).text).toBe('Zadanie razem z 2 podzadaniami trafi do kosza na 30 dni — do tego czasu można je stamtąd przywrócić.');
+    expect(trashQuestion(['A', 'B', 'C', 'D', 'E'], 1)).toMatchObject({
+      title: 'Przenieść 5 zadań do kosza?',
+      text: 'Zadania razem z 1 podzadaniem trafią do kosza na 30 dni — do tego czasu można je stamtąd przywrócić.',
+    });
   });
 
   it('definitywne usunięcie: pytanie i powód niepowodzenia', () => {

@@ -99,6 +99,22 @@ export function trashPreview<T extends Trashed & Pick<ViewTask, 'sortKey'>>(tras
   };
 }
 
+/**
+ * Pytanie przed przeniesieniem do kosza; `titles` = wybrane zadania, `inside` = ich podzadania, które
+ * trafią tam razem z nimi (np. `ops.length - titles.length` z `deleteTaskOps` / `bulkTaskOps`).
+ */
+export function trashQuestion(titles: readonly string[], inside = 0): { title: string; text: string; confirm: string } {
+  const one = titles.length === 1;
+  const what = one ? 'Zadanie' : 'Zadania';
+  return {
+    title: one ? `Przenieść „${titles[0]}” do kosza?` : `Przenieść ${plural(titles.length, ['zadanie', 'zadania', 'zadań'])} do kosza?`,
+    text:
+      `${what}${inside ? ` razem z ${plural(inside, ['podzadaniem', 'podzadaniami', 'podzadaniami'])}` : ''} ${one ? 'trafi' : 'trafią'} do kosza ` +
+      `na ${TRASH_DAYS} dni — do tego czasu można je stamtąd przywrócić.`,
+    confirm: 'Przenieś do kosza',
+  };
+}
+
 /** Pytanie przed definitywnym usunięciem zadania; `inside` = podzadania usunięte razem z nim, `shared` = przestrzeń z innymi osobami. */
 export function purgeQuestion(title: string, inside: number, shared = false): { title: string; text: string } {
   return {

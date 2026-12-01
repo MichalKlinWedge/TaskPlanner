@@ -90,7 +90,7 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Alert, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { confirm, useTaskActions } from '@/components/actions';
+import { confirm, confirmTrash, useTaskActions } from '@/components/actions';
 import { BreakdownField } from '@/components/ai-breakdown';
 import { AttachmentsField } from '@/components/attachments-field';
 import { ColorPicker } from '@/components/color-picker';
@@ -207,8 +207,9 @@ export default function TaskScreen() {
   // Zadanie w koszu: wszystko zablokowane, da się je tylko przywrócić.
   const readOnly = listReadOnly || !!trash;
 
-  const remove = () => {
+  const remove = async () => {
     const ops = deleteTaskOps(data.tasks, task.id, new Date());
+    if (!(await confirmTrash([task.title], ops.length - 1))) return;
     void run(ops, { text: `„${task.title}” w koszu`, undo: ops.map((op) => ({ ...op, patch: { deleted_at: null } })) });
     router.back();
   };
@@ -409,7 +410,7 @@ export default function TaskScreen() {
           {trash ? null : (
             <>
               <SendToButton task={task} userId={data.userId} />
-              <Button kind="danger" title="Przenieś do kosza" disabled={readOnly} onPress={remove} />
+              <Button kind="danger" title="Przenieś do kosza" disabled={readOnly} onPress={() => void remove()} />
             </>
           )}
         </View>

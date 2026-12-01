@@ -80,6 +80,7 @@ import { useLocalQuery } from "@/lib/local-store";
 import { useRoute, type Route } from "@/lib/route";
 
 import { lastSortKey, useAppEnv } from "./app-env";
+import { confirmDanger } from "./choice-dialog";
 import { FilterBar, type Field as FilterField } from "./filter-bar";
 import { TaskItem, useTaskActions } from "./task-item";
 import { Button, Card, Field, Input, navLinkClass, Select } from "./ui";
@@ -504,8 +505,8 @@ export function HabitDetail({ id, data, ctx, navigate }: { id: string; data: App
       text: `„${task.title}” — zakończony`,
       undo: [{ table: "tasks", id: task.id, patch: { status: task.status, completed_at: task.completedAt } }],
     });
-  const remove = () => {
-    if (!window.confirm(`Przenieść nawyk „${task.title}” do kosza? Historia zostaje i wróci razem z nim.`)) return;
+  const remove = async () => {
+    if (!(await confirmDanger({ title: `Przenieść nawyk „${task.title}” do kosza?`, message: "Historia zostaje i wróci razem z nim, gdy przywrócisz go z kosza.", confirm: "Przenieś do kosza" }))) return;
     const ops = deleteTaskOps(data.tasks, task.id, new Date());
     void run(ops, { text: `„${task.title}” w koszu`, undo: ops.map((op) => ({ ...op, patch: { deleted_at: null } })) });
     navigate({ view: "habits" });
@@ -543,7 +544,7 @@ export function HabitDetail({ id, data, ctx, navigate }: { id: string; data: App
           <Button onClick={toSeries} disabled={Boolean(toSeriesProblem)} title={toSeriesProblem ?? "Zostaje reguła i historia wykonań; znikają passa, statystyki i cel ilościowy"}>
             {HABIT_CONVERT.toSeries}
           </Button>
-          <Button kind="danger" onClick={remove}>
+          <Button kind="danger" onClick={() => void remove()}>
             Usuń
           </Button>
         </div>

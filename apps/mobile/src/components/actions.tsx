@@ -3,7 +3,7 @@
  * z core (`TaskOp`) z dymkiem, zaznaczanie wielu zadań (długie przytrzymanie) i operacje grupowe
  * (`bulkTaskOps`). Wszystko idzie przez lokalną bazę (`mutate` → wiersz + outbox).
  */
-import { bulkTaskOps, completeTaskOps, descendants, isOpen, localDateAt, openDescendants, plural, relativeDay, reopenTaskPatch, type BulkAction, type TaskOp, type ViewTask } from '@taskplanner/core';
+import { bulkTaskOps, completeTaskOps, descendants, isOpen, localDateAt, openDescendants, plural, relativeDay, reopenTaskPatch, trashQuestion, type BulkAction, type TaskOp, type ViewTask } from '@taskplanner/core';
 import * as Haptics from 'expo-haptics';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AccessibilityInfo, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -57,6 +57,12 @@ export const confirm = (title: string, message: string, ok = 'Tak', cancel = 'Ni
       { text: ok, onPress: () => resolve(true) },
     ], { cancelable: true, onDismiss: () => resolve(false) }),
   );
+
+/** „Przenieść … do kosza?” — `inside` = podzadania, które trafią tam razem z wybranymi (core `trashQuestion`). */
+export const confirmTrash = (titles: readonly string[], inside = 0): Promise<boolean> => {
+  const q = trashQuestion(titles, inside);
+  return confirm(q.title, q.text, q.confirm, 'Anuluj');
+};
 
 /** Pytanie z dwiema odpowiedziami i „Anuluj”; `null` = anulowano albo zamknięto okno. */
 export const choose = <T,>(title: string, message: string, options: [{ label: string; value: T }, { label: string; value: T }]): Promise<T | null> =>
@@ -190,6 +196,7 @@ export function TaskActionsProvider({ children }: { children: ReactNode }) {
       const now = new Date();
       const { ops, undo } = bulkTaskOps(chosen, all, action, { today: localDateAt(now, timeZone), now, timeZone, tagScope: { userId: data.userId, tags: data.tags } });
       if (!ops.length || (action.kind === 'assignee' && ops.length === (action.prepare?.length ?? 0))) return show('Nic do zmiany.');
+      if (action.kind === 'delete' && !(await confirmTrash(chosen.map((t) => t.title), ops.length - chosen.length))) return;
       await run(ops, { text: `${BULK_TEXT[action.kind]}: ${plural(chosen.length, TASKS)}`, undo });
     },
     [selected, timeZone, data.userId, data.tags, run, show],

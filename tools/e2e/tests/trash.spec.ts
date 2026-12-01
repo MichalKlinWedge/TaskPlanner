@@ -1,5 +1,15 @@
 /** Kosz (M3): szczegóły usuniętego zadania (i podzadania usuniętego z nim) tylko do odczytu, przywrócenie z panelu. */
+import type { Page } from '@playwright/test';
+
 import { expect, openApp, taskRow, test, unique } from '../src/fixtures.ts';
+
+/** Okno potwierdzenia aplikacji (kosz, usunięcie na stałe): sprawdza pytanie i klika `answer`. */
+async function answer(page: Page, title: string | RegExp, button: string) {
+  const dialog = page.getByRole('alertdialog', { name: title });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: button, exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+}
 
 test('szczegóły zadania z kosza: podgląd, podzadanie, przywrócenie; nowe urządzenie bez danych', async ({ page, server, browser }) => {
   await openApp(page, '#/inbox');
@@ -25,7 +35,13 @@ test('szczegóły zadania z kosza: podgląd, podzadanie, przywrócenie; nowe urz
   // Sekcja zwinięta w profilu da się rozwinąć także w podglądzie.
   await panel.locator('[data-section="Osoby"] button[aria-expanded]').click();
   await expect(panel.locator('[data-section="Osoby"]').getByLabel('Odpowiedzialny')).toBeHidden();
+  // Najpierw pytanie: „Anuluj” niczego nie zmienia, „Przenieś do kosza” przenosi z podzadaniem.
   await panel.getByRole('button', { name: 'Przenieś do kosza' }).click();
+  await expect(page.getByRole('alertdialog')).toContainText('razem z 1 podzadaniem');
+  await answer(page, `Przenieść „${title}” do kosza?`, 'Anuluj');
+  await expect(panel.getByRole('textbox', { name: 'Tytuł' })).toHaveValue(title);
+  await panel.getByRole('button', { name: 'Przenieś do kosza' }).click();
+  await answer(page, `Przenieść „${title}” do kosza?`, 'Przenieś do kosza');
   await expect.poll(() => server.task(title)).toBeNull();
   await expect.poll(() => server.task(step)).toBeNull();
 
@@ -73,6 +89,7 @@ test('szczegóły zadania z kosza: podgląd, podzadanie, przywrócenie; nowe urz
 
   // Samo podzadanie z kosza: wraca jako zadanie główne, rodzic zostaje w koszu.
   await panel.getByRole('button', { name: 'Przenieś do kosza' }).click();
+  await answer(page, `Przenieść „${title}” do kosza?`, 'Przenieś do kosza');
   await expect.poll(() => server.task(step)).toBeNull();
   await row.getByText(title).click();
   await panel.getByRole('button', { name: step, exact: true }).click();
@@ -110,8 +127,10 @@ test('definitywne usunięcie: potwierdzenie, z listy i z panelu, znika z serwera
   await expect(taskRow(second2, first)).toBeVisible();
 
   await panel.getByRole('button', { name: 'Przenieś do kosza' }).click();
+  await answer(page, `Przenieść „${first}” do kosza?`, 'Przenieś do kosza');
   await taskRow(page, second).getByText(second).click();
   await panel.getByRole('button', { name: 'Przenieś do kosza' }).click();
+  await answer(page, `Przenieść „${second}” do kosza?`, 'Przenieś do kosza');
   await expect.poll(() => server.task(second)).toBeNull();
   await page.getByRole('link', { name: 'Kosz', exact: true }).click();
   const row = (p: typeof page, title: string) => p.locator('main [data-card]').filter({ hasText: title });
@@ -119,28 +138,24 @@ test('definitywne usunięcie: potwierdzenie, z listy i z panelu, znika z serwera
   await expect(row(second2, first)).toBeVisible();
 
   // Anulowanie niczego nie zmienia.
-  let question = '';
-  page.once('dialog', (d) => {
-    question = d.message();
-    void d.dismiss();
-  });
   await row(page, first).getByRole('button', { name: 'Usuń na stałe' }).click();
-  expect(question).toContain(`Usunąć na stałe „${first}”?`);
-  expect(question).toContain('z 1 podzadaniem');
-  expect(question).toContain('Tego nie da się cofnąć');
+  const question = page.getByRole('alertdialog', { name: `Usunąć na stałe „${first}”?` });
+  await expect(question).toContainText('z 1 podzadaniem');
+  await expect(question).toContainText('Tego nie da się cofnąć');
+  await answer(page, `Usunąć na stałe „${first}”?`, 'Anuluj');
   await expect(row(page, first)).toBeVisible();
 
   // Bez sieci: komunikat, zadanie zostaje.
   await page.context().setOffline(true);
-  page.once('dialog', (d) => void d.accept());
   await row(page, first).getByRole('button', { name: 'Usuń na stałe' }).click();
+  await answer(page, `Usunąć na stałe „${first}”?`, 'Usuń na stałe');
   await expect(page.getByText('Definitywne usunięcie wymaga sieci')).toBeVisible();
   await expect(row(page, first)).toBeVisible();
   await page.context().setOffline(false);
 
   // Z listy: zadanie z podzadaniem znika z bazy i z drugiego urządzenia.
-  page.once('dialog', (d) => void d.accept());
   await row(page, first).getByRole('button', { name: 'Usuń na stałe' }).click();
+  await answer(page, `Usunąć na stałe „${first}”?`, 'Usuń na stałe');
   await expect(page.getByText(`Usunięto na stałe „${first}”`)).toBeVisible();
   await expect(row(page, first)).toHaveCount(0);
   await expect(row(second2, first)).toHaveCount(0);
@@ -150,8 +165,8 @@ test('definitywne usunięcie: potwierdzenie, z listy i z panelu, znika z serwera
   // Z panelu: podgląd się zamyka.
   await row(page, second).getByText(second).click();
   await expect(panel.getByTestId('task-trashed')).toBeVisible();
-  page.once('dialog', (d) => void d.accept());
   await panel.getByRole('button', { name: 'Usuń na stałe' }).click();
+  await answer(page, `Usunąć na stałe „${second}”?`, 'Usuń na stałe');
   await expect(panel).toHaveCount(0);
   await expect(row(page, second)).toHaveCount(0);
 });

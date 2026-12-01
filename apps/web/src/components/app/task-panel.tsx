@@ -102,6 +102,7 @@ import { useTrash } from "@/lib/trash";
 import { BreakdownField } from "./ai-breakdown";
 import { AppEnvProvider, useAppEnv } from "./app-env";
 import { AttachmentsField, useAttachments } from "./attachments";
+import { confirmTrash } from "./choice-dialog";
 import { TaskTimeField } from "./focus";
 import { applyTextEdit, MarkdownModeSwitch, useMarkdownInput } from "./markdown-input";
 import { MarkdownPreview } from "./markdown-preview";
@@ -285,8 +286,9 @@ function TaskDetails({ task, trash }: { task: ViewTask; trash?: TrashPreview<Tra
   // Ukończone i anulowane: kółko wypełnione, klik przywraca (jak w wierszu zadania i na telefonie).
   const closed = !isOpen(task);
 
-  const remove = () => {
+  const remove = async () => {
     const ops = deleteTaskOps(data.tasks, task.id, new Date());
+    if (!(await confirmTrash([task.title], ops.length - 1))) return;
     void run(ops, { text: `„${task.title}” w koszu`, undo: ops.map((op) => ({ ...op, patch: { deleted_at: null } })) });
     openTask(parent?.id ?? null);
   };
@@ -486,7 +488,7 @@ function TaskDetails({ task, trash }: { task: ViewTask; trash?: TrashPreview<Tra
       <div className="mt-4 flex items-center justify-between border-t border-[var(--line)] pt-3 text-xs text-[var(--muted)]">
         <span>Dodano {task.createdAt.startsWith("1970") ? "teraz (jeszcze nie wysłane)" : shortDate(task.createdAt.slice(0, 10))}</span>
         {trash ? null : (
-          <Button kind="danger" disabled={readOnly} onClick={remove}>
+          <Button kind="danger" disabled={readOnly} onClick={() => void remove()}>
             Przenieś do kosza
           </Button>
         )}

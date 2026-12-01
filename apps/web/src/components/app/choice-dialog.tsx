@@ -6,6 +6,7 @@
  * albo `null` (Anuluj, Esc, klik w tło). Fokus zostaje w oknie (Tab krąży po przyciskach) i wraca
  * po zamknięciu do elementu, który był aktywny; klawisze nie docierają do skrótów aplikacji.
  */
+import { trashQuestion } from "@taskplanner/core";
 import { useEffect, useRef, type KeyboardEvent } from "react";
 import { createRoot } from "react-dom/client";
 
@@ -51,7 +52,8 @@ function ChoiceDialog<T extends string>({ title, message, options, cancelLabel, 
         : "border-[var(--line)] hover:bg-[var(--hover)]";
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4" onMouseDown={(e) => e.target === e.currentTarget && onDone(null)}>
+    // `data-keep-task-panel`: odpowiedź (też „Anuluj” i klik w tło) nie zamyka otwartego panelu zadania.
+    <div data-keep-task-panel className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4" onMouseDown={(e) => e.target === e.currentTarget && onDone(null)}>
       <div
         ref={box}
         role="alertdialog"
@@ -82,6 +84,17 @@ function ChoiceDialog<T extends string>({ title, message, options, cancelLabel, 
       </div>
     </div>
   );
+}
+
+/** Potwierdzenie nieodwracalnej albo groźnej akcji (kosz, usunięcie na stałe): jeden czerwony przycisk i „Anuluj”. */
+export async function confirmDanger({ title, message, confirm }: { title: string; message?: string; confirm: string }): Promise<boolean> {
+  return (await chooseOption({ title, message, options: [{ label: confirm, value: "ok", tone: "danger" }] })) === "ok";
+}
+
+/** „Przenieść … do kosza?” — `inside` = podzadania, które trafią tam razem z wybranymi (core `trashQuestion`). */
+export function confirmTrash(titles: readonly string[], inside = 0): Promise<boolean> {
+  const q = trashQuestion(titles, inside);
+  return confirmDanger({ title: q.title, message: q.text, confirm: q.confirm });
 }
 
 export function chooseOption<T extends string>({ title, message, options, cancelLabel = "Anuluj" }: { title: string; message?: string; options: readonly ChoiceOption<T>[]; cancelLabel?: string }): Promise<T | null> {

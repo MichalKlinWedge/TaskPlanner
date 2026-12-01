@@ -11,6 +11,7 @@ import {
   dailyReviewQueue,
   dailySummary,
   daysBetween,
+  descendants,
   localDateTimeAt,
   needsDecision,
   plural,
@@ -28,7 +29,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { DayPlanCard } from '@/components/day-plan';
 import { pickDate } from '@/components/pickers';
-import { useTaskActions } from '@/components/actions';
+import { confirmTrash, useTaskActions } from '@/components/actions';
 import { DecisionButtons, SERIES_NOT_SOMEDAY, useDecide, useReviewSession, type LogEntry, type ReviewKindKey } from '@/components/review';
 import { TaskRow } from '@/components/task-row';
 import { Button, Section, usePalette } from '@/components/ui';
@@ -98,6 +99,7 @@ function DailyReview() {
     setIndex((i) => Math.max(0, i - 1));
   };
   const pick = async (kind: ReviewKindKey) => {
+    if (kind === 'delete' && task && !(await confirmTrash([task.title], descendants(data.tasks, task.id).length))) return;
     if (kind !== 'date') return apply({ kind } as ReviewAction);
     const date = await pickDate({ title: 'Nowy termin', value: addDays(today, 2), today });
     if (date) apply({ kind: 'date', date });
