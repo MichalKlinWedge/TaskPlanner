@@ -54,6 +54,8 @@ import {
   trashListLabel,
   trashPreview,
   trashRoots,
+  undatedListChoices,
+  undatedListsLabel,
   undatedSections,
   VIEW_SECTION,
   withCompleted,
@@ -65,6 +67,7 @@ import {
   type LocalDate,
   type SmartView,
   type SmartViewPrefs,
+  type UndatedListChoice,
   type SortBy,
   type SortDir,
   type ViewContext,
@@ -76,7 +79,7 @@ import {
   type ListShareBadge,
 } from "@taskplanner/core";
 import type { TabStore } from "@taskplanner/sync";
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { listEditable, useLocalMinute, type AppData, type List } from "@/lib/app-data";
 import { updateListPrefs, updateSettings } from "@/lib/json-update";
@@ -91,7 +94,7 @@ import { CanvasView } from "./canvas";
 import { DayDnd, DayDrop, DraggableTaskItem, SortableTaskItem, SortableTaskList } from "./dnd";
 import { TaskExportButton } from "./export";
 import { FullViewLayer, useFullView } from "./full-view";
-import { FilterBar } from "./filter-bar";
+import { Check, FilterBar, Popover } from "./filter-bar";
 import { HabitTodayItem } from "./habits";
 import { ProjectStatusSelect } from "./project-status";
 import { PurgeButton } from "./purge-button";
@@ -286,7 +289,8 @@ function useSmartView(id: SmartView, ctx: ViewContext, targetInbox: List | undef
       </div>
     ),
     columnsHeader,
-    board: (tasks: readonly ViewTask[], opts: { inboxIds?: ReadonlySet<string>; now?: string; addLabel?: string }) => (
+    prefs,
+    board: (tasks: readonly ViewTask[], opts: { inboxIds?: ReadonlySet<string>; now?: string; addLabel?: string; hiddenLists?: readonly string[] }) => (
       <SmartBoardView id={id} tasks={tasks} ctx={ctx} targetInbox={targetInbox} by={prefs.boardBy ?? (id === "upcoming" ? "weekday" : "status")} onBy={(boardBy) => setPrefs({ boardBy })} subtasks={prefs.boardSubtasks} onSubtasks={(boardSubtasks) => setPrefs({ boardSubtasks })} sort={boardSort} {...opts} />
     ),
   };
@@ -295,9 +299,9 @@ function useSmartView(id: SmartView, ctx: ViewContext, targetInbox: List | undef
 const NO_IDS: ReadonlySet<string> = new Set();
 
 /** Tablica widoku zbiorczego: `tasks` po filtrze; pozostałe dane (podzadania, listy) pełne. */
-function SmartBoardView({ id, tasks, ctx, targetInbox, by, onBy, subtasks, onSubtasks, sort, inboxIds = NO_IDS, now = "", addLabel }: { id: SmartView; tasks: readonly ViewTask[]; ctx: ViewContext; targetInbox: List | undefined; by: BoardBy; onBy: (by: BoardBy) => void; subtasks: boolean | undefined; onSubtasks: (shown: boolean) => void; sort: SortChoice; inboxIds?: ReadonlySet<string>; now?: string; addLabel?: string }) {
+function SmartBoardView({ id, tasks, ctx, targetInbox, by, onBy, subtasks, onSubtasks, sort, inboxIds = NO_IDS, now = "", addLabel, hiddenLists }: { id: SmartView; tasks: readonly ViewTask[]; ctx: ViewContext; targetInbox: List | undefined; by: BoardBy; onBy: (by: BoardBy) => void; subtasks: boolean | undefined; onSubtasks: (shown: boolean) => void; sort: SortChoice; inboxIds?: ReadonlySet<string>; now?: string; addLabel?: string; hiddenLists?: readonly string[] }) {
   const { data } = useAppEnv();
-  const smart = useMemo(() => smartBoard(id, tasks, ctx, { inboxIds, now }), [id, tasks, ctx, inboxIds, now]);
+  const smart = useMemo(() => smartBoard(id, tasks, ctx, { inboxIds, now, hiddenLists }), [id, tasks, ctx, inboxIds, now, hiddenLists]);
   return <Board data={data} ctx={ctx} tasks={smart.tasks} by={by} onBy={onBy} listId={targetInbox?.id} showList={id !== "inbox" || !ctx.workspaceId} addLabel={addLabel} smart={smart} sort={sort} subtasks={subtasks} onSubtasks={onSubtasks} />;
 }
 
@@ -652,29 +656,51 @@ export function UpcomingView({ data, ctx, targetInbox, toolbar }: ViewProps) {
 
 /** Otwarte zadania bez terminu (`selectUndated`) w sekcjach list — do przejrzenia i zaplanowania („→ Dziś” / „→ Jutro”). */
 export function UndatedView({ data, ctx, targetInbox, toolbar }: ViewProps) {
+  const { store, userId } = useAppEnv();
   const smart = useSmartView("undated", ctx, targetInbox);
   const { by, dir } = smart.sort;
+  const hiddenLists = smart.prefs.hiddenLists;
+  const lookup = useMemo(() => ({ lists: data.lists, workspaces: data.workspaces }), [data.lists, data.workspaces]);
+  const all = useMemo(() => selectUndated(data.tasks, ctx), [data.tasks, ctx]);
+  const choices = useMemo(() => undatedListChoices(all, lookup, ctx, hiddenLists), [all, lookup, ctx, hiddenLists]);
   // Wybrane sortowanie działa w obrębie sekcji listy.
-  const sections = useMemo(
-    () => undatedSections(sortSection(selectUndated(data.tasks, ctx), by, dir, (t) => t), { lists: data.lists, workspaces: data.workspaces }),
-    [data.tasks, data.lists, data.workspaces, ctx, by, dir],
-  );
-  const { run } = useTaskActions();
+  const sections = useMemo(() => {
+    const hidden = new Set(hiddenLists);
+    return undatedSections(sortSection(hidden.size ? all.filter((t) => !hidden.has(t.listId)) : all, by, dir, (t) => t), lookup);
+  }, [all, hiddenLists, lookup, by, dir]);
+  const { run, notify } = useTaskActions();
+  // Z najnowszych ustawień w bazie — szybkie kolejne kliknięcia się nie nadpisują; ukryte z innych przestrzeni zostają.
+  const setHidden = (change: (hidden: Set<string>) => void) =>
+    void updateSettings(store, userId, (s) => {
+      const next = new Set(s.views.undated?.hiddenLists);
+      change(next);
+      return { views: smartViewsPatch(s.views, "undated", { hiddenLists: [...next] }) };
+    }).catch((e: unknown) => notify(String(e)));
   const move = (task: ViewTask, kind: "today" | "tomorrow") => {
     const { ops, undo } = bulkTaskOps([task], data.tasks, { kind }, { today: ctx.today, now: new Date(), timeZone: ctx.timeZone });
     void run(ops, { text: `„${task.title}” → ${relativeDay(kind === "today" ? ctx.today : addDays(ctx.today, 1), ctx.today)}`, undo });
   };
   const count = sections.reduce((n, s) => n + s.tasks.length, 0);
+  const filtered = choices.some((c) => c.hidden);
   return (
     <FullViewLayer view={smart.fullView}>
       <Header title={VIEW_SECTION.noDate} subtitle={`${plural(count, ["zadanie", "zadania", "zadań"])} do zaplanowania`}>
+        {choices.length ? (
+          <UndatedListFilter
+            choices={choices}
+            onToggle={(id) => setHidden((h) => void (h.has(id) ? h.delete(id) : h.add(id)))}
+            onAll={() => setHidden((h) => choices.forEach((c) => h.delete(c.id)))}
+            onNone={() => setHidden((h) => choices.forEach((c) => h.add(c.id)))}
+            onOnly={(id) => setHidden((h) => choices.forEach((c) => (c.id === id ? h.delete(c.id) : h.add(c.id))))}
+          />
+        ) : null}
         <TaskExportButton title={VIEW_SECTION.noDate} data={data} ctx={ctx} count={count} rows={() => sections.flatMap((s) => s.tasks.map((task) => ({ task, section: s.title })))} />
         {smart.switcher}
       </Header>
       {smart.columnsBar}
       {toolbar}
       {smart.kanban ? (
-        smart.board(data.tasks, { addLabel: "Dodaj zadanie bez terminu" })
+        smart.board(data.tasks, { addLabel: "Dodaj zadanie bez terminu", hiddenLists })
       ) : (
         <>
           <QuickAdd listId={targetInbox?.id} placeholder="Dodaj zadanie bez terminu" />
@@ -685,11 +711,59 @@ export function UndatedView({ data, ctx, targetInbox, toolbar }: ViewProps) {
                 <Paged items={s.tasks}>{(t) => <TaskItem key={t.id} task={t} today={ctx.today} onToday={() => move(t, "today")} onTomorrow={() => move(t, "tomorrow")} {...smart.cols} />}</Paged>
               </Section>
             ))}
-            {count ? null : <Empty>Wszystko ma termin.</Empty>}
+            {count ? null : <Empty>{filtered ? "Na wybranych listach wszystko ma termin." : "Wszystko ma termin."}</Empty>}
           </ColumnsScroll>
         </>
       )}
     </FullViewLayer>
+  );
+}
+
+/** Filtr „Listy” widoku „Bez terminu” (`settings.views.undated.hiddenLists`): pola wyboru, „Wszystkie” / „Żadna”, „tylko” przy liście. */
+function UndatedListFilter({ choices, onToggle, onAll, onNone, onOnly }: { choices: readonly UndatedListChoice[]; onToggle: (id: string) => void; onAll: () => void; onNone: () => void; onOnly: (id: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
+  const filtered = choices.some((c) => c.hidden);
+  return (
+    <span className="relative">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        data-testid="undated-lists"
+        className={`max-w-56 truncate rounded-md border px-2.5 py-1 text-xs ${filtered ? "border-transparent bg-indigo-100 text-indigo-900 dark:bg-indigo-900/50 dark:text-indigo-100" : "border-[var(--line)] hover:bg-black/5 dark:hover:bg-white/10"}`}
+        onClick={() => setOpen((o) => !o)}
+      >
+        Listy: {undatedListsLabel(choices)} ▾
+      </button>
+      {open ? (
+        <Popover onClose={close}>
+          <div className="mb-1 flex gap-3 px-2 text-xs">
+            <button type="button" className="text-[var(--accent)] hover:underline" onClick={onAll}>
+              Wszystkie
+            </button>
+            <button type="button" className="text-[var(--accent)] hover:underline" onClick={onNone}>
+              Żadna
+            </button>
+          </div>
+          {choices.map((c) => (
+            <div key={c.id} className="group flex items-center">
+              <div className="min-w-0 flex-1">
+                <Check checked={!c.hidden} onChange={() => onToggle(c.id)}>
+                  <span className="truncate" title={c.title}>
+                    {c.title}
+                  </span>
+                  <span className="ml-auto text-xs text-[var(--muted)]">{c.count}</span>
+                </Check>
+              </div>
+              <button type="button" title={`Pokaż tylko „${c.title}”`} className="px-1.5 text-xs text-[var(--muted)] opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100 hover:text-[var(--foreground)] focus:opacity-100" onClick={() => onOnly(c.id)}>
+                tylko
+              </button>
+            </div>
+          ))}
+        </Popover>
+      ) : null}
+    </span>
   );
 }
 

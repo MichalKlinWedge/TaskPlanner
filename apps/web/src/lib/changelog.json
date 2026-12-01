@@ -1,4 +1,5 @@
 [
+  {"version":"0.49.19.0","kind":"w","date":"2026-12-01","title":"„Bez terminu”: filtr „Listy” — wybór list i projektów, z których widok pokazuje zadania"},
   {"version":"0.49.18.0","kind":"w","date":"2026-12-01","title":"Tablica: przełącznik „Podzadania” — podzadania jako osobne karty"},
   {"version":"0.49.17.0","kind":"w","date":"2026-12-01","title":"Komentarze w Markdown z podglądem — jak opis zadania (web i telefon)"},
   {"version":"0.49.16.2","kind":"z","date":"2026-11-30","title":"Web: przyciski w nagłówku widoku wyrównane do prawej krawędzi treści"},

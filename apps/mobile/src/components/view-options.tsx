@@ -201,9 +201,9 @@ type ViewMenuItem = 'dir' | 'columns' | 'columnTags' | 'board' | 'export';
 
 /**
  * Widok zbiorczy: `row` z kolumnami, pasek opcji i nagłówek kolumn. W pasku tylko „Sortowanie” (`smartSort`)
- * i „⋯ Widok”; kierunek, kolumny, tablica i eksport (`exportOf`) są w arkuszu „Widok”.
+ * i „⋯ Widok”; kierunek, kolumny, tablica i eksport (`exportOf`) są w arkuszu „Widok”. `extra` — chipy widoku dopisane w tym samym rzędzie.
  */
-export function useSmartView(view: SmartView, data: AppData, today: string, workspaceId: string | null, exportOf?: { title: string; rows: () => TaskExportRow[] }) {
+export function useSmartView(view: SmartView, data: AppData, today: string, workspaceId: string | null, exportOf?: { title: string; rows: () => TaskExportRow[] }, extra?: ReactNode) {
   const { row, columnsHeader, cols, tags, setPrefs, setSort, sort, labels } = useViewColumns(view, data, today, workspaceId);
   const exporter = useExport(exportOf?.title ?? '', exportOf ? { rows: exportOf.rows } : undefined);
   const menu = () =>
@@ -234,6 +234,7 @@ export function useSmartView(view: SmartView, data: AppData, today: string, work
           }
         />
         <OptionChip label={exporter.busy ? 'Eksport…' : '⋯ Widok'} accessibilityLabel="Opcje widoku: kierunek sortowania, kolumny, tablica, eksport" onPress={menu} />
+        {extra}
       </OptionRow>
     ),
     columnsHeader,

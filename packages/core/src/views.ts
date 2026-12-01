@@ -286,9 +286,11 @@ export function selectOverdue(tasks: readonly ViewTask[], ctx: ViewContext, now:
  * „Bez terminu”: otwarte zadania bez `due_date` do przejrzenia i zaplanowania — od najwyższego priorytetu,
  * potem kolejność ręczna. Podzadanie odpada, gdy przodek ma termin (jest planowane razem z nim) albo sam
  * jest otwarty bez terminu (wiersz przodka reprezentuje całe poddrzewo); zostaje pod zamkniętym przodkiem.
- * Bez nawyków i serii (seria bez terminu się nie powtarza).
+ * Bez nawyków i serii (seria bez terminu się nie powtarza). `hiddenLists` — listy odznaczone w filtrze
+ * „Listy” widoku (`settings.views.undated.hiddenLists`); nowa lista jest więc widoczna od razu.
  */
-export function selectUndated(tasks: readonly ViewTask[], ctx: ViewContext): ViewTask[] {
+export function selectUndated(tasks: readonly ViewTask[], ctx: ViewContext, hiddenLists?: readonly string[]): ViewTask[] {
+  const hidden = new Set(hiddenLists);
   const byId = new Map(tasks.map((t) => [t.id, t]));
   const covered = (t: ViewTask): boolean => {
     const seen = new Set<string>();
@@ -299,7 +301,7 @@ export function selectUndated(tasks: readonly ViewTask[], ctx: ViewContext): Vie
     return false;
   };
   return tasks
-    .filter((t) => !t.dueDate && t.kind === 'task' && !t.recurrence && isOpen(t) && inWorkspace(ctx)(t) && !covered(t))
+    .filter((t) => !t.dueDate && t.kind === 'task' && !t.recurrence && isOpen(t) && inWorkspace(ctx)(t) && !hidden.has(t.listId) && !covered(t))
     .sort((a, b) => a.priority - b.priority || byManual(a, b));
 }
 
@@ -310,34 +312,77 @@ export interface UndatedSection {
   tasks: ViewTask[];
 }
 
+type UndatedLookup = {
+  lists: readonly { id: string; workspaceId: string; kind: ListKind; name: string; sortKey: string }[];
+  workspaces: readonly { id: string; name: string; sortKey: string }[];
+};
+
 /**
- * Zadania „Bez terminu” w sekcjach list: przestrzenie po kolei, w każdej najpierw Inbox, potem listy po
- * `sortKey`; kolejność zadań = kolejność wejścia. Przy kilku przestrzeniach w widoku tytuł ma też nazwę przestrzeni.
+ * Klucze sekcji (id list, `none` = lista spoza `lists`) w kolejności widoku z tytułami: przestrzenie po kolei,
+ * w każdej najpierw Inbox, potem listy po `sortKey`; przy kilku przestrzeniach tytuł ma też nazwę przestrzeni.
  */
-export function undatedSections(
-  tasks: readonly ViewTask[],
-  lookup: { lists: readonly { id: string; workspaceId: string; kind: ListKind; name: string; sortKey: string }[]; workspaces: readonly { id: string; name: string; sortKey: string }[] },
-): UndatedSection[] {
+function listSections(keys: Iterable<string>, lookup: UndatedLookup): { key: string; title: string }[] {
   const lists = new Map(lookup.lists.map((l) => [l.id, l]));
   const workspaces = new Map(lookup.workspaces.map((w) => [w.id, w]));
-  const groups = new Map<string, ViewTask[]>();
-  for (const t of tasks) {
-    const key = lists.has(t.listId) ? t.listId : 'none';
-    groups.set(key, [...(groups.get(key) ?? []), t]);
-  }
-  const shownSpaces = new Set([...groups.keys()].map((k) => lists.get(k)?.workspaceId).filter(Boolean));
+  const all = [...new Set(keys)];
+  const shownSpaces = new Set(all.map((k) => lists.get(k)?.workspaceId).filter(Boolean));
   const rank = (key: string) => {
     const l = lists.get(key);
     return l ? `${workspaces.get(l.workspaceId)?.sortKey ?? '￾'}\u0000${l.kind === 'inbox' ? '0' : '1'}${l.sortKey}` : '￿';
   };
-  return [...groups.keys()]
+  return all
     .sort((a, b) => byText(rank(a), rank(b)) || byText(a, b))
     .map((key) => {
       const l = lists.get(key);
       const name = !l ? VIEW_SECTION.noList : l.kind === 'inbox' ? 'Inbox' : l.name;
       const space = l && shownSpaces.size > 1 ? workspaces.get(l.workspaceId)?.name : undefined;
-      return { key, title: space ? `${name} · ${space}` : name, tasks: groups.get(key)! };
+      return { key, title: space ? `${name} · ${space}` : name };
     });
+}
+
+/**
+ * Zadania „Bez terminu” w sekcjach list: przestrzenie po kolei, w każdej najpierw Inbox, potem listy po
+ * `sortKey`; kolejność zadań = kolejność wejścia. Przy kilku przestrzeniach w widoku tytuł ma też nazwę przestrzeni.
+ */
+export function undatedSections(tasks: readonly ViewTask[], lookup: UndatedLookup): UndatedSection[] {
+  const lists = new Set(lookup.lists.map((l) => l.id));
+  const groups = new Map<string, ViewTask[]>();
+  for (const t of tasks) {
+    const key = lists.has(t.listId) ? t.listId : 'none';
+    groups.set(key, [...(groups.get(key) ?? []), t]);
+  }
+  return listSections(groups.keys(), lookup).map(({ key, title }) => ({ key, title, tasks: groups.get(key)! }));
+}
+
+export interface UndatedListChoice {
+  /** Id listy. */
+  id: string;
+  title: string;
+  /** Zadania bez terminu na liście (bez filtra list). */
+  count: number;
+  hidden: boolean;
+}
+
+/**
+ * Wybór filtra „Listy” w „Bez terminu”: listy z zadaniami bez terminu (`undated` = `selectUndated` bez
+ * `hiddenLists`) oraz ukryte listy przestrzeni widoku (żeby dało się je przywrócić), w kolejności sekcji.
+ * Sekcji „Bez listy” (zarchiwizowane / nieznane listy) się nie ukrywa.
+ */
+export function undatedListChoices(undated: readonly ViewTask[], lookup: UndatedLookup, ctx: Pick<ViewContext, 'workspaceId'>, hiddenLists: readonly string[] = []): UndatedListChoice[] {
+  const lists = new Map(lookup.lists.map((l) => [l.id, l]));
+  const counts = new Map<string, number>();
+  for (const t of undated) if (lists.has(t.listId)) counts.set(t.listId, (counts.get(t.listId) ?? 0) + 1);
+  const hidden = new Set(hiddenLists.filter((id) => lists.has(id) && (!ctx.workspaceId || lists.get(id)!.workspaceId === ctx.workspaceId)));
+  return listSections([...counts.keys(), ...hidden], lookup).map(({ key, title }) => ({ id: key, title, count: counts.get(key) ?? 0, hidden: hidden.has(key) }));
+}
+
+/** Opis filtra „Listy” na przycisku: „wszystkie”, nazwa jedynej widocznej albo „N z M”. */
+export function undatedListsLabel(choices: readonly UndatedListChoice[]): string {
+  const shown = choices.filter((c) => !c.hidden);
+  if (shown.length === choices.length) return 'wszystkie';
+  if (!shown.length) return 'żadna';
+  if (shown.length === 1) return shown[0]!.title;
+  return `${shown.length} z ${choices.length}`;
 }
 
 // ── Nadchodzące ──────────────────────────────────────────────────────────────────────────────

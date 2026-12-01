@@ -255,6 +255,8 @@ export function Shell({
   // Nowe zadania z widoków zbiorczych: Inbox bieżącej przestrzeni, w trybie „Wszystkie” — pierwszej.
   const targetInbox = data.lists.find((l) => l.kind === "inbox" && l.workspaceId === (workspaceId ?? data.workspaces[0]?.id));
 
+  // Licznik „Bez terminu” bez list ukrytych filtrem „Listy” widoku.
+  const undatedHidden = settings.views.undated?.hiddenLists;
   const counts = useMemo(() => {
     const inboxIds = new Set(data.lists.filter((l) => l.kind === "inbox").map((l) => l.id));
     const view = selectToday(data.tasks, ctx, { completed: "hidden" });
@@ -267,8 +269,8 @@ export function Shell({
     }
     const perFilter = new Map(data.savedFilters.map((f) => [f.id, filterCount(data.tasks, f.query, ctx)]));
     const habits = habitsForDay(data.tasks, data.habitCompletions, ctx.today, ctx.today, ctx.workspaceId).filter((h) => !h.settled).length;
-    return { inbox: selectInbox(data.tasks, inboxIds, ctx).length, today: view.overdue.length + view.today.length, overdue: view.overdue.length, undated: selectUndated(data.tasks, ctx).length, todayTasks: view.today, habits, perList, perTag, perFilter };
-  }, [data.tasks, data.lists, data.savedFilters, data.habitCompletions, ctx]);
+    return { inbox: selectInbox(data.tasks, inboxIds, ctx).length, today: view.overdue.length + view.today.length, overdue: view.overdue.length, undated: selectUndated(data.tasks, ctx, undatedHidden).length, todayTasks: view.today, habits, perList, perTag, perFilter };
+  }, [data.tasks, data.lists, data.savedFilters, data.habitCompletions, ctx, undatedHidden]);
 
   const overdueCount = counts.overdue + useLateCount(counts.todayTasks, settings.timeZone);
 

@@ -180,14 +180,16 @@ export default function BoardScreen() {
     if (!isEmptyFilter(next)) prefs.filter = next;
     void mutate('lists', list.id, { view_prefs: prefs }).catch((e: unknown) => notify(String(e)));
   };
+  // Listy ukryte filtrem „Listy” w „Bez terminu” (inne widoki go nie mają).
+  const hiddenLists = view === 'undated' ? data.settings.views.undated?.hiddenLists : undefined;
   // Minuta liczy się tylko dla „Zaległych” — inne tablice nie przeliczają się z zegarem.
   const minute = view === 'overdue' ? now : '';
   const { tasks, smart } = useMemo(() => {
     const own = view ? data.tasks : data.tasks.filter((t) => (listId ? t.listId === listId : !ctx.workspaceId || t.workspaceId === ctx.workspaceId));
     const shown = isEmptyFilter(filter) ? own : applyFilter(own, filter, today);
-    const smart = view ? smartBoard(view, shown, ctx, { inboxIds, now: minute }) : null;
+    const smart = view ? smartBoard(view, shown, ctx, { inboxIds, now: minute, hiddenLists }) : null;
     return { tasks: smart?.tasks ?? shown, smart };
-  }, [data.tasks, listId, view, ctx, inboxIds, minute, filter, today]);
+  }, [data.tasks, listId, view, ctx, inboxIds, minute, filter, today, hiddenLists]);
   const showSubtasks = boardSubtasksShown(savedSubtasks, smart?.options);
   const canAdd = !locked && (!smart || smart.addDue !== undefined);
   const doneNote = smart ? smart.doneNote : '„Gotowe” z ostatnich 7 dni';

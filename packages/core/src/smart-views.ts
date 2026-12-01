@@ -66,9 +66,15 @@ const UNDATED: BoardOptions = { subtasks: true };
 /**
  * Zadania i opcje tablicy widoku. Inbox — jak tablica listy: główne zadania, „Gotowe” z 7 dni; pozostałe
  * wybiera termin, więc karty mają też podzadania, a dni spoza kolumn stoją w „Wcześniej” / „Później”.
- * `now` — zegar ścienny (`selectOverdue`). Wirtualne wystąpienia serii nie mają kart.
+ * `now` — zegar ścienny (`selectOverdue`), `hiddenLists` — listy ukryte filtrem „Listy” w „Bez terminu”.
+ * Wirtualne wystąpienia serii nie mają kart.
  */
-export function smartBoard(view: SmartView, tasks: readonly ViewTask[], ctx: ViewContext, { inboxIds, now }: { inboxIds: ReadonlySet<string>; now: string }): SmartBoard {
+export function smartBoard(
+  view: SmartView,
+  tasks: readonly ViewTask[],
+  ctx: ViewContext,
+  { inboxIds, now, hiddenLists }: { inboxIds: ReadonlySet<string>; now: string; hiddenLists?: readonly string[] },
+): SmartBoard {
   if (view === 'inbox') {
     const closed = tasks.filter((t) => t.kind === 'task' && !isOpen(t) && inboxIds.has(t.listId) && (!ctx.workspaceId || t.workspaceId === ctx.workspaceId));
     return { tasks: [...selectInbox(tasks, inboxIds, ctx), ...closed], options: INBOX, doneNote: '„Gotowe” z ostatnich 7 dni', addDue: null };
@@ -85,7 +91,7 @@ export function smartBoard(view: SmartView, tasks: readonly ViewTask[], ctx: Vie
     const { today, earlier } = selectOverdue(tasks, ctx, now);
     return { tasks: [...today, ...earlier], options: DATED, doneNote: null, addDue: undefined };
   }
-  if (view === 'undated') return { tasks: selectUndated(tasks, ctx), options: UNDATED, doneNote: null, addDue: null };
+  if (view === 'undated') return { tasks: selectUndated(tasks, ctx, hiddenLists), options: UNDATED, doneNote: null, addDue: null };
   const { days, later } = selectUpcoming(tasks, ctx, { days: UPCOMING_DAYS });
   const items = [...days, ...later].flatMap((d) => d.items).filter((i) => !i.virtual);
   return { tasks: items.map((i) => i.task), options: { ...DATED, days: { from: ctx.today, count: UPCOMING_DAYS } }, doneNote: null, addDue: ctx.today };

@@ -118,8 +118,11 @@ export type ViewPrefs = z.infer<typeof ViewPrefs>;
 /**
  * Ustawienia widoku zbiorczego (Inbox, Dziś, Zaległe, Nadchodzące): „Lista | Tablica”, kolumny i sortowanie
  * jak w liście; `sortBy` brak / `manual` = domyślna kolejność widoku, inne sortuje w obrębie sekcji / dnia.
+ * `hiddenLists` — tylko „Bez terminu”: listy odznaczone w filtrze „Listy” (brak = wszystkie).
  */
-export const SmartViewPrefs = ViewPrefs.pick({ view: true, boardBy: true, boardSubtasks: true, columns: true, columnTags: true, sortBy: true, sortDir: true });
+export const SmartViewPrefs = ViewPrefs.pick({ view: true, boardBy: true, boardSubtasks: true, columns: true, columnTags: true, sortBy: true, sortDir: true }).extend({
+  hiddenLists: z.array(Id).max(1000).optional().catch(undefined),
+});
 export type SmartViewPrefs = z.infer<typeof SmartViewPrefs>;
 const smartViewPrefs = SmartViewPrefs.optional().catch(undefined);
 

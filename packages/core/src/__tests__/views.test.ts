@@ -25,6 +25,8 @@ import {
   selectUndated,
   selectUpcoming,
   sortTasks,
+  undatedListChoices,
+  undatedListsLabel,
   undatedSections,
   headerSortPatch,
   sortSection,
@@ -215,6 +217,45 @@ describe('Bez terminu', () => {
       ['Bez listy', ['archived-list']],
     ]);
     expect(undatedSections(selectUndated(tasks, { ...ctx, workspaceId: W1 }), lookup).map((s) => s.title)).toEqual(['Inbox', 'Projekt', 'Lista', 'Bez listy']);
+  });
+
+  it('filtr „Listy”: ukryte listy odpadają, wybór pokazuje też ukryte bez zadań, tylko z przestrzeni widoku', () => {
+    const lookup = {
+      workspaces: [
+        { id: W1, name: 'Praca', sortKey: '0010' },
+        { id: W2, name: 'Dom', sortKey: '0020' },
+      ],
+      lists: [
+        { id: PROJECT, workspaceId: W1, kind: 'project' as const, name: 'Projekt', sortKey: '0010' },
+        { id: LIST, workspaceId: W1, kind: 'list' as const, name: 'Lista', sortKey: '0020' },
+        { id: INBOX, workspaceId: W1, kind: 'inbox' as const, name: 'Inbox', sortKey: '0030' },
+        { id: INBOX_2, workspaceId: W2, kind: 'inbox' as const, name: 'Inbox', sortKey: '0010' },
+      ],
+    };
+    expect(ids(selectUndated(tasks, ctx, [LIST, INBOX_2]))).toEqual(['archived-list', 'closed-sub', 'inbox', 'parent']);
+    // Podzadanie pod zamkniętym rodzicem odpada razem ze swoją listą.
+    expect(ids(selectUndated(tasks, ctx, [PROJECT]))).not.toContain('closed-sub');
+
+    const all = selectUndated(tasks, ctx);
+    const choices = undatedListChoices(all, lookup, ctx, [LIST, INBOX_2, 'usunieta']);
+    expect(choices.map((c) => [c.title, c.count, c.hidden])).toEqual([
+      ['Inbox · Praca', 1, false],
+      ['Projekt · Praca', 2, false],
+      ['Lista · Praca', 5, true],
+      ['Inbox · Dom', 1, true],
+    ]);
+    expect(undatedListsLabel(choices)).toBe('2 z 4');
+    expect(undatedListsLabel(undatedListChoices(all, lookup, ctx))).toBe('wszystkie');
+    expect(undatedListsLabel(undatedListChoices(all, lookup, ctx, [INBOX, PROJECT, LIST]))).toBe('Inbox · Dom');
+    expect(undatedListsLabel(undatedListChoices(all, lookup, ctx, [INBOX, PROJECT, LIST, INBOX_2]))).toBe('żadna');
+
+    // Przestrzeń W1: ukryta lista z W2 nie jest do wyboru, ukryta pusta lista z W1 — jest.
+    const own = undatedListChoices(selectUndated(tasks, { ...ctx, workspaceId: W1 }), lookup, { workspaceId: W1 }, [INBOX_2, INBOX]);
+    expect(own.map((c) => [c.title, c.hidden])).toEqual([
+      ['Inbox', true],
+      ['Projekt', false],
+      ['Lista', false],
+    ]);
   });
 });
 

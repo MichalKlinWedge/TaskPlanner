@@ -113,7 +113,8 @@ export default function BrowseScreen() {
     const view = selectOverdue(data.tasks, ctx, now);
     return view.today.length + view.earlier.length;
   }, [data.tasks, ctx, now]);
-  const undated = useMemo(() => selectUndated(data.tasks, ctx).length, [data.tasks, ctx]);
+  const undatedHidden = data.settings.views.undated?.hiddenLists;
+  const undated = useMemo(() => selectUndated(data.tasks, ctx, undatedHidden).length, [data.tasks, ctx, undatedHidden]);
   const habits = useMemo(() => habitsForDay(data.tasks, data.habitCompletions, today, today, workspaceId).filter((h) => !h.settled).length, [data.tasks, data.habitCompletions, today, workspaceId]);
   const workspaces = data.workspaces.filter((w) => !workspaceId || w.id === workspaceId);
   // Jak na webie: przy „Wszystkich przestrzeniach” zakładka Inbox to suma, więc Inbox każdej przestrzeni
