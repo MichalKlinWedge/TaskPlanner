@@ -53,7 +53,7 @@ import {
   type SmartFolder,
   type TaskOp,
 } from "@taskplanner/core";
-import { useMemo, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from "react";
 
 import { listEditable, type AppData } from "@/lib/app-data";
 import { useDocuments, type DocumentsData } from "@/lib/documents";
@@ -366,147 +366,150 @@ function DocumentsScreen({ id, workspaceId, docs, picker }: { id?: string; works
         </ul>
       </nav>
 
-      <div className="flex min-w-0 flex-1 flex-col gap-3 xl:flex-row">
-        <section className="flex min-w-0 flex-1 flex-col gap-2">
-          <header className="flex flex-wrap items-center gap-2">
-            <div className="min-w-[14rem] flex-1">
-              {crumbs.length > 1 ? (
-                <p className="truncate text-xs text-[var(--muted)]">
-                  {crumbs.slice(0, -1).map((c) => (
-                    <a key={c.id} href={routeHash({ view: "docs", id: c.id })} className="hover:underline">
-                      {c.name} /{" "}
-                    </a>
+      {/* Lista i panel obok siebie dopiero, gdy kontener ma ≥ 48rem — inaczej lista ściska się do kilku znaków. */}
+      <div className="@container min-w-0 flex-1">
+        <div className="flex flex-col gap-3 @3xl:flex-row">
+          <section className="flex min-w-0 flex-1 flex-col gap-2">
+            <header className="flex flex-wrap items-center gap-2">
+              <div className="min-w-[14rem] flex-1">
+                {crumbs.length > 1 ? (
+                  <p className="truncate text-xs text-[var(--muted)]">
+                    {crumbs.slice(0, -1).map((c) => (
+                      <a key={c.id} href={routeHash({ view: "docs", id: c.id })} className="hover:underline">
+                        {c.name} /{" "}
+                      </a>
+                    ))}
+                  </p>
+                ) : null}
+                <h1 className="truncate text-xl font-semibold">{query.trim() ? `Wyniki: „${query.trim()}”` : title}</h1>
+                {node?.root ? <p className="text-xs text-[var(--muted)]">Folder projektu — nazwa jak projekt</p> : null}
+              </div>
+              {folderEditable && !query.trim() ? (
+                <div className="flex flex-wrap gap-1">
+                  <Button className="px-2 py-1 text-xs" onClick={() => setAdding("folder")} disabled={!!node && node.depth >= 8}>
+                    📁 Folder
+                  </Button>
+                  {node ? (
+                    <>
+                      <Button className="px-2 py-1 text-xs" onClick={() => picker2.current?.click()}>
+                        📎 Pliki
+                      </Button>
+                      <Button className="px-2 py-1 text-xs" onClick={() => setAdding("link")}>
+                        🔗 Link
+                      </Button>
+                      <Button className="px-2 py-1 text-xs" onClick={() => setAdding("note")}>
+                        📝 Notatka
+                      </Button>
+                      <Button className="px-2 py-1 text-xs" onClick={() => setAdding("required")} title={DOCUMENT_STATUS_HINT.required}>
+                        ❗ Wymagany
+                      </Button>
+                      <input
+                        ref={picker2}
+                        type="file"
+                        multiple
+                        hidden
+                        aria-label="Wybierz pliki dokumentów"
+                        onChange={(e) => {
+                          void addFiles(node, [...(e.target.files ?? [])]);
+                          e.target.value = "";
+                        }}
+                      />
+                    </>
+                  ) : null}
+                  {node?.folder && !node.root ? <FolderTools node={node} onRemove={() => removeFolder(node)} /> : null}
+                </div>
+              ) : null}
+            </header>
+
+            {adding ? (
+              <form className="flex flex-wrap items-center gap-2" onSubmit={submitAdding} data-testid="doc-add-form">
+                <Input
+                  name="name"
+                  autoFocus
+                  required
+                  placeholder={adding === "folder" ? "Nazwa folderu" : "Nazwa dokumentu"}
+                  aria-label={adding === "folder" ? "Nazwa folderu" : "Nazwa dokumentu"}
+                  className="min-w-48 flex-1 text-sm"
+                  onKeyDown={(e) => e.key === "Escape" && setAdding(null)}
+                />
+                {adding === "link" ? <Input name="url" type="url" required placeholder="https://…" aria-label="Adres linku" className="min-w-48 flex-1 text-sm" /> : null}
+                <Button type="submit" kind="primary">
+                  Dodaj
+                </Button>
+                <Button type="button" onClick={() => setAdding(null)}>
+                  Anuluj
+                </Button>
+              </form>
+            ) : null}
+
+            <div
+              className="flex min-h-40 flex-1 flex-col gap-1 rounded-md"
+              onDragOver={(e) => node && folderEditable && hasFiles(e) && e.preventDefault()}
+              onDrop={node ? dropOnFolder(node) : undefined}
+            >
+              {subfolders.length ? (
+                <ul className="flex flex-col gap-0.5" aria-label="Foldery">
+                  {subfolders.map((f) => (
+                    <li key={f.id}>
+                      <a
+                        href={routeHash({ view: "docs", id: f.id })}
+                        className="flex items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-[var(--hover)]"
+                        onDragOver={(e) => canEdit(f.listId) && e.preventDefault()}
+                        onDrop={dropOnFolder(f)}
+                      >
+                        <span aria-hidden>{f.root ? "📂" : "📁"}</span>
+                        <span className="flex-1 truncate">{f.name}</span>
+                        <span className="text-xs text-[var(--muted)]">{f.total ? plural(f.total, ["dokument", "dokumenty", "dokumentów"]) : ""}</span>
+                      </a>
+                    </li>
                   ))}
+                </ul>
+              ) : null}
+              {shown.length ? (
+                <ul className="flex flex-col divide-y divide-[var(--line)] rounded-md border border-[var(--line)]" aria-label="Dokumenty">
+                  {shown.map((d) => (
+                    <DocRow
+                      key={d.id}
+                      doc={d}
+                      versions={docs.versions}
+                      selected={d.id === selected}
+                      folder={smart || query.trim() ? (findNode(tree, d.folderId)?.name ?? "") : null}
+                      draggable={canEdit(d.listId)}
+                      onOpen={() => setSelected(d.id)}
+                      onDropFiles={(files) => void addVersions(d, files)}
+                    />
+                  ))}
+                </ul>
+              ) : !subfolders.length ? (
+                <p className="px-2 py-6 text-sm text-[var(--muted)]">
+                  {query.trim()
+                    ? "Nic nie znaleziono."
+                    : smart
+                      ? "Brak dokumentów."
+                      : node
+                        ? folderEditable
+                          ? "Folder jest pusty — przeciągnij tu pliki albo dodaj dokument."
+                          : "Folder jest pusty."
+                        : "Brak folderów."}
                 </p>
               ) : null}
-              <h1 className="truncate text-xl font-semibold">{query.trim() ? `Wyniki: „${query.trim()}”` : title}</h1>
-              {node?.root ? <p className="text-xs text-[var(--muted)]">Folder projektu — nazwa jak projekt</p> : null}
             </div>
-            {folderEditable && !query.trim() ? (
-              <div className="flex flex-wrap gap-1">
-                <Button className="px-2 py-1 text-xs" onClick={() => setAdding("folder")} disabled={!!node && node.depth >= 8}>
-                  📁 Folder
-                </Button>
-                {node ? (
-                  <>
-                    <Button className="px-2 py-1 text-xs" onClick={() => picker2.current?.click()}>
-                      📎 Pliki
-                    </Button>
-                    <Button className="px-2 py-1 text-xs" onClick={() => setAdding("link")}>
-                      🔗 Link
-                    </Button>
-                    <Button className="px-2 py-1 text-xs" onClick={() => setAdding("note")}>
-                      📝 Notatka
-                    </Button>
-                    <Button className="px-2 py-1 text-xs" onClick={() => setAdding("required")} title={DOCUMENT_STATUS_HINT.required}>
-                      ❗ Wymagany
-                    </Button>
-                    <input
-                      ref={picker2}
-                      type="file"
-                      multiple
-                      hidden
-                      aria-label="Wybierz pliki dokumentów"
-                      onChange={(e) => {
-                        void addFiles(node, [...(e.target.files ?? [])]);
-                        e.target.value = "";
-                      }}
-                    />
-                  </>
-                ) : null}
-                {node?.folder && !node.root ? <FolderTools node={node} onRemove={() => removeFolder(node)} /> : null}
-              </div>
-            ) : null}
-          </header>
+          </section>
 
-          {adding ? (
-            <form className="flex flex-wrap items-center gap-2" onSubmit={submitAdding} data-testid="doc-add-form">
-              <Input
-                name="name"
-                autoFocus
-                required
-                placeholder={adding === "folder" ? "Nazwa folderu" : "Nazwa dokumentu"}
-                aria-label={adding === "folder" ? "Nazwa folderu" : "Nazwa dokumentu"}
-                className="min-w-48 flex-1 text-sm"
-                onKeyDown={(e) => e.key === "Escape" && setAdding(null)}
-              />
-              {adding === "link" ? <Input name="url" type="url" required placeholder="https://…" aria-label="Adres linku" className="min-w-48 flex-1 text-sm" /> : null}
-              <Button type="submit" kind="primary">
-                Dodaj
-              </Button>
-              <Button type="button" onClick={() => setAdding(null)}>
-                Anuluj
-              </Button>
-            </form>
+          {doc ? (
+            <DocPanel
+              key={doc.id}
+              doc={doc}
+              docs={docs}
+              tree={tree}
+              editable={canEdit(doc.listId)}
+              canEdit={canEdit}
+              onClose={() => setSelected(null)}
+              onMove={(target) => moveDocs([doc.id], target)}
+              onAddVersions={(files) => void addVersions(doc, files)}
+            />
           ) : null}
-
-          <div
-            className="flex min-h-40 flex-1 flex-col gap-1 rounded-md"
-            onDragOver={(e) => node && folderEditable && hasFiles(e) && e.preventDefault()}
-            onDrop={node ? dropOnFolder(node) : undefined}
-          >
-            {subfolders.length ? (
-              <ul className="flex flex-col gap-0.5" aria-label="Foldery">
-                {subfolders.map((f) => (
-                  <li key={f.id}>
-                    <a
-                      href={routeHash({ view: "docs", id: f.id })}
-                      className="flex items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-[var(--hover)]"
-                      onDragOver={(e) => canEdit(f.listId) && e.preventDefault()}
-                      onDrop={dropOnFolder(f)}
-                    >
-                      <span aria-hidden>{f.root ? "📂" : "📁"}</span>
-                      <span className="flex-1 truncate">{f.name}</span>
-                      <span className="text-xs text-[var(--muted)]">{f.total ? plural(f.total, ["dokument", "dokumenty", "dokumentów"]) : ""}</span>
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-            {shown.length ? (
-              <ul className="flex flex-col divide-y divide-[var(--line)] rounded-md border border-[var(--line)]" aria-label="Dokumenty">
-                {shown.map((d) => (
-                  <DocRow
-                    key={d.id}
-                    doc={d}
-                    versions={docs.versions}
-                    selected={d.id === selected}
-                    folder={smart || query.trim() ? (findNode(tree, d.folderId)?.name ?? "") : null}
-                    draggable={canEdit(d.listId)}
-                    onOpen={() => setSelected(d.id)}
-                    onDropFiles={(files) => void addVersions(d, files)}
-                  />
-                ))}
-              </ul>
-            ) : !subfolders.length ? (
-              <p className="px-2 py-6 text-sm text-[var(--muted)]">
-                {query.trim()
-                  ? "Nic nie znaleziono."
-                  : smart
-                    ? "Brak dokumentów."
-                    : node
-                      ? folderEditable
-                        ? "Folder jest pusty — przeciągnij tu pliki albo dodaj dokument."
-                        : "Folder jest pusty."
-                      : "Brak folderów."}
-              </p>
-            ) : null}
-          </div>
-        </section>
-
-        {doc ? (
-          <DocPanel
-            key={doc.id}
-            doc={doc}
-            docs={docs}
-            tree={tree}
-            editable={canEdit(doc.listId)}
-            canEdit={canEdit}
-            onClose={() => setSelected(null)}
-            onMove={(target) => moveDocs([doc.id], target)}
-            onAddVersions={(files) => void addVersions(doc, files)}
-          />
-        ) : null}
+        </div>
       </div>
     </div>
   );
@@ -742,10 +745,17 @@ function DocPanel({
     if (changed.ops.length) void run(changed.ops, { text, undo: changed.undo });
   };
   const targets = flattenFolders(tree).filter((n) => n.id !== doc.folderId && canEdit(n.listId));
+  const panel = useRef<HTMLElement>(null);
+  // Pod listą (wąski kontener) panel mógłby się otworzyć poza ekranem — przewiń do niego.
+  useEffect(() => {
+    const el = panel.current;
+    if (el?.parentElement && getComputedStyle(el.parentElement).flexDirection === "column") el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, []);
 
   return (
     <aside
-      className="flex w-full shrink-0 flex-col gap-3 border-t border-[var(--line)] pt-3 xl:w-96 xl:border-t-0 xl:border-l xl:pt-0 xl:pl-3"
+      ref={panel}
+      className="flex w-full max-w-2xl shrink-0 flex-col gap-3 border-t border-[var(--line)] pt-3 @3xl:w-96 @3xl:border-t-0 @3xl:border-l @3xl:pt-0 @3xl:pl-3"
       aria-label={`Dokument ${doc.title}`}
       data-testid="doc-panel"
     >
