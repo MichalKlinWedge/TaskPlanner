@@ -10,7 +10,7 @@ export const SYNCED_TABLES = [
   'workspaces', 'lists', 'tasks', 'tags', 'task_tags', 'task_completions', 'profiles', 'devices',
   'reminders', 'task_dependencies', 'time_entries', 'attachments', 'saved_filters', 'review_sessions',
   'collaborators', 'task_participants', 'task_comments', 'plugin_rules', 'plugin_requests', 'project_templates',
-  'notifications', 'doc_folders', 'documents', 'document_versions',
+  'notifications', 'doc_folders', 'documents', 'document_versions', 'task_documents',
 ] as const;
 export type SyncedTable = (typeof SYNCED_TABLES)[number];
 
@@ -185,6 +185,12 @@ export const TABLES: { [T in SyncedTable]: TableSpec<T> } = {
     scope: 'derived',
     client: ['document_id', 'storage_path', 'url', 'preview', 'name', 'mime', 'size_bytes', 'sha256', 'note', 'uploaded_at'],
   },
+  /** Powiązanie zadania z dokumentem (M23, D2): wymaga / tworzy / dotyczy; `waived_at` = „Ukończ mimo to”. */
+  task_documents: {
+    columns: columns<'task_documents'>()(['task_id', 'document_id', 'role', 'required_status', 'waived_at']),
+    json: [],
+    scope: 'derived',
+  },
 };
 
 // ── Tylko do odczytu (integracje, `pulled_readonly_tables()`) ─────────────────────────────────
@@ -270,12 +276,13 @@ export function localSchema(): string[] {
   // Etap 13 (10 000 zadań): tagi zadania w zapytaniu widoków (`app-data.ts`) i podzadania bez listy
   // — bez indeksu każde zadanie przeglądało całe `task_tags` (start weba ~13 s).
   statements.push('create index if not exists tasks_parent on tasks (parent_id)');
-  for (const table of ['reminders', 'attachments', 'time_entries', 'task_tags', 'task_completions', 'task_participants', 'task_comments'] as const) {
+  for (const table of ['reminders', 'attachments', 'time_entries', 'task_tags', 'task_completions', 'task_participants', 'task_comments', 'task_documents'] as const) {
     statements.push(`create index if not exists ${table}_task on ${table} (task_id)`);
   }
   statements.push('create index if not exists doc_folders_parent on doc_folders (parent_id)');
   statements.push('create index if not exists documents_folder on documents (folder_id)');
   statements.push('create index if not exists document_versions_document on document_versions (document_id)');
+  statements.push('create index if not exists task_documents_document on task_documents (document_id)');
   statements.push('create index if not exists task_dependencies_predecessor on task_dependencies (predecessor_id)');
   statements.push('create index if not exists task_dependencies_successor on task_dependencies (successor_id)');
   for (const table of READONLY_TABLES) {

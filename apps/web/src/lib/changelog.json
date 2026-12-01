@@ -1,4 +1,5 @@
 [
+  {"version":"0.51.0.0","kind":"y","date":"2026-12-01","title":"Dokumenty projektu: zadanie wymaga, tworzy albo dotyczy dokumentu — „Ukończ” pyta o brakujące dokumenty („Ukończ mimo to” zostaje w historii), znacznik 📄 w wierszach, szablony projektów z dokumentami"},
   {"version":"0.50.1.0","kind":"w","date":"2026-12-01","title":"Dokumenty: lista i panel dokumentu już na siebie nie nachodzą — widok jest szerszy, a w wąskim oknie panel otwiera się pod listą"},
   {"version":"0.50.0.0","kind":"y","date":"2026-12-01","title":"Dokumenty projektu: foldery przestrzeni i projektów, dokumenty z wersjami i statusem, widok „Dokumenty” i przeniesienie załącznika do dokumentów"},
   {"version":"0.49.25.0","kind":"w","date":"2026-12-01","title":"Zadanie: osoby, które dołączyły do przestrzeni, podpowiadają się w polach „Odpowiedzialny” i „+ osoba” — wybór sam dodaje je do współpracowników"},

@@ -7,7 +7,7 @@ import type { BackupTable } from './backup.ts';
 import type { UnplacedReason } from './day-planner.ts';
 import type { FocusPhase } from './focus.ts';
 import type { PluginEvent } from './plugins/events.ts';
-import type { DocumentKind, DocumentStatus, IsoWeekday, ListKind, Priority, ProjectStatus, ReminderKind, TaskStatus } from './schemas/primitives.ts';
+import type { DocumentKind, DocumentStatus, IsoWeekday, ListKind, Priority, ProjectStatus, ReminderKind, RequiredDocumentStatus, TaskDocumentRole, TaskStatus } from './schemas/primitives.ts';
 
 export const PRIORITY: Record<Priority, { label: string; short: string; color: string }> = {
   1: { label: 'Krytyczny', short: '!1', color: '#dc2626' },
@@ -48,6 +48,18 @@ export const DOCUMENT_STATUS_HINT: Record<DocumentStatus, string> = {
   review: 'Wersja czeka na sprawdzenie albo akceptację.',
   ready: 'Podpisany, otrzymany albo zatwierdzony. Nowa wersja wymaga ponownego otwarcia.',
   obsolete: 'Zastąpiony albo nieobowiązujący — zostaje w historii.',
+};
+
+export const TASK_DOCUMENT_ROLE: Record<TaskDocumentRole, { label: string; hint: string }> = {
+  requires: { label: 'Wymaga', hint: 'Zadanie da się ukończyć bez pytania dopiero, gdy dokument ma wymagany status.' },
+  produces: { label: 'Tworzy', hint: 'Wynikiem zadania jest ten dokument.' },
+  reference: { label: 'Dotyczy', hint: 'Dokument jest związany z zadaniem, bez wpływu na ukończenie.' },
+};
+
+export const REQUIRED_DOCUMENT_STATUS: Record<RequiredDocumentStatus, string> = {
+  draft: 'jest (dowolny status)',
+  review: 'do akceptacji lub gotowy',
+  ready: 'gotowy',
 };
 
 export const DOCUMENT_KIND: Record<DocumentKind, string> = {
@@ -377,6 +389,7 @@ export const TASK_SECTION_ICON: Record<string, string> = {
   Opis: '📝',
   Podzadania: '☑️',
   attachments: '📎',
+  documents: '📄',
   time: '⏱️',
   Zależności: '🔗',
   Komentarze: '💬',

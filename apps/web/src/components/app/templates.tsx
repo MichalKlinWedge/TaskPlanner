@@ -87,7 +87,7 @@ export function SaveTemplateButton({ listId, listName }: { listId: string; listN
         type="button"
         className="inline-flex items-center gap-1.5 rounded-md border border-[var(--line)] px-2.5 py-1 text-xs hover:bg-black/5 dark:hover:bg-white/10"
         onClick={() => setName(listName)}
-        title="Zadania, podzadania, tagi, przypomnienia i zależności z datami względnymi"
+        title="Zadania, podzadania, tagi, przypomnienia, zależności i dokumenty projektu (jako wymagane, bez plików) z datami względnymi"
         data-testid="save-template"
       >
         <TemplateIcon />
@@ -238,7 +238,7 @@ export function TemplatesCard({ store }: { store: TabStore }) {
         <p className="mt-1 text-sm text-[var(--muted)]">Brak szablonów.</p>
       )}
       <p className="mt-2 text-xs text-[var(--muted)]">
-        Szablon zapiszesz przyciskiem „Zapisz jako szablon” w nagłówku projektu: zadania z podzadaniami, tagi, przypomnienia i zależności, daty liczone od startu projektu. Nowy projekt z szablonu wybierzesz przy dodawaniu projektu w przestrzeni — od daty startu albo końca. Szablony są Twoje (widzisz je na wszystkich urządzeniach) i działają bez sieci.
+        Szablon zapiszesz przyciskiem „Zapisz jako szablon” w nagłówku projektu: zadania z podzadaniami, tagi, przypomnienia, zależności i dokumenty projektu (nowy projekt dostaje je jako wymagane, bez plików), daty liczone od startu projektu. Nowy projekt z szablonu wybierzesz przy dodawaniu projektu w przestrzeni — od daty startu albo końca. Szablony są Twoje (widzisz je na wszystkich urządzeniach) i działają bez sieci.
       </p>
     </Card>
   );

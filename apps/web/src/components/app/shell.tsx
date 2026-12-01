@@ -12,6 +12,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 
 import { useAdhocFilter } from "@/lib/adhoc-filters";
 import { listEditable, useAppData, useLateCount, useToday, type List, type Workspace } from "@/lib/app-data";
+import { confirmDocGate, DocGatesProvider } from "@/lib/doc-gate";
 import { setLocalListPrefs, useLocalListPrefs } from "@/lib/local-list-prefs";
 import { GOOGLE_RETURN_PARAM } from "@/lib/calendars";
 import { DEFAULT_ROUTE, routeHash, useRoute, type Route } from "@/lib/route";
@@ -554,6 +555,7 @@ export function Shell({
     <AppEnvProvider value={{ store, data, userId, email, timeZone: settings.timeZone, settings, today, workspaceId, openTask, openTaskId, openTaskMode, selectedIds, select }}>
       <TaskActionsProvider store={store} userId={userId} timeZone={settings.timeZone} tasks={data.tasks}>
         <AttachmentsProvider store={store} userId={userId}>
+        <DocGatesProvider store={store}>
         <FocusProvider store={store} userId={userId} settings={settings}>
         <ReminderToasts muted={settings.notifications.reminders === "popup"} />
         <ReminderPopup onOpenChange={setReminderPopup} />
@@ -724,6 +726,7 @@ export function Shell({
         ) : null}
         {shortcutsOpen ? <ShortcutsDialog onClose={() => setShortcutsOpen(false)} /> : null}
         </FocusProvider>
+        </DocGatesProvider>
         </AttachmentsProvider>
       </TaskActionsProvider>
     </AppEnvProvider>
@@ -949,18 +952,30 @@ const GO: Record<string, Route> = { s: { view: "home" }, i: { view: "inbox" }, t
 
 /** Akcja na zaznaczonych z dymkiem „Cofnij”. */
 function useBulk(selected: readonly string[]) {
-  const { data, today, timeZone, userId } = useAppEnv();
+  const { data, today, timeZone, userId, store } = useAppEnv();
   const { run, notify } = useTaskActions();
   return useCallback(
     async (action: BulkAction, label: string) => {
-      const tasks = data.tasks.filter((t) => selected.includes(t.id));
+      let tasks = data.tasks.filter((t) => selected.includes(t.id));
       if (!tasks.length) return notify("Najpierw zaznacz zadanie (klik albo J / K).");
-      const { ops, undo } = bulkTaskOps(tasks, data.tasks, action, { today, now: new Date(), timeZone, tagScope: { userId, tags: data.tags } });
+      const now = new Date();
+      // M23: brakujące dokumenty — jedno pytanie na całe zaznaczenie.
+      const gate = action.kind === "complete" ? await confirmDocGate(store, tasks, now) : null;
+      if (action.kind === "complete") {
+        if (!gate) return;
+        tasks = tasks.filter((t) => !gate.skip.has(t.id));
+        if (!tasks.length) return;
+      }
+      const { ops, undo } = bulkTaskOps(tasks, data.tasks, action, { today, now, timeZone, tagScope: { userId, tags: data.tags } });
+      if (gate && ops.length) {
+        ops.push(...gate.waive.ops);
+        undo.push(...gate.waive.undo);
+      }
       if (!ops.length || (action.kind === "assignee" && ops.length === (action.prepare?.length ?? 0))) return notify("Nic do zmiany.");
       if (action.kind === "delete" && !(await confirmTrash(tasks.map((t) => t.title), ops.length - tasks.length))) return;
       void run(ops, { text: `${label}: ${tasks.length === 1 ? `„${tasks[0]!.title}”` : plural(tasks.length, ["zadanie", "zadania", "zadań"])}`, undo });
     },
-    [data.tasks, data.tags, userId, selected, today, timeZone, run, notify],
+    [data.tasks, data.tags, userId, selected, today, timeZone, run, notify, store],
   );
 }
 

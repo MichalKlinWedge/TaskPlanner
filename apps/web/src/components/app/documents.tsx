@@ -704,7 +704,7 @@ function DocRow({
   );
 }
 
-function StatusChip({ status }: { status: DocumentStatus }) {
+export function StatusChip({ status }: { status: DocumentStatus }) {
   return (
     <span className={`shrink-0 rounded-full border px-2 py-0.5 text-xs ${STATUS_CLASS[status]}`} title={DOCUMENT_STATUS_HINT[status]}>
       {DOCUMENT_STATUS[status]}

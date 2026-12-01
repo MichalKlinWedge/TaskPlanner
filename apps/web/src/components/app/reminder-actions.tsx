@@ -8,6 +8,7 @@
 import { descendants, REMINDER_ACTIONS, relativeDay, reminderDoneOps, snoozeReminderOps, toReminderRule, type ReminderAction } from "@taskplanner/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { confirmDocGate } from "@/lib/doc-gate";
 import { REMINDER_DONE_EVENT } from "@/lib/notifications";
 
 import { useAppEnv } from "./app-env";
@@ -64,6 +65,11 @@ export function useReminderAction() {
         notify(`„${task.title}” — to powiadomienie jest nieaktualne, nic nie zmieniono.`);
         return false;
       }
+      // M23: brakujące dokumenty — pytanie jak przy „Ukończ” („Otwórz zadanie” niczego nie kończy).
+      const gate = await confirmDocGate(store, [task], now);
+      if (!gate) return false;
+      done.ops.push(...gate.waive.ops);
+      done.undo.push(...gate.waive.undo);
       await run(done.ops, {
         text: done.nextDue ? `„${task.title}” — następny termin: ${relativeDay(done.nextDue, today)}` : `Ukończono „${task.title}” (z powiadomienia)`,
         undo: done.undo,

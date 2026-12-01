@@ -9,6 +9,7 @@ import type { TabStore } from "@taskplanner/sync";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 
 import { listEditable } from "@/lib/app-data";
+import { confirmDocGate, useDocGates } from "@/lib/doc-gate";
 import { clampWidth, type ColumnWidths, type WidthColumn } from "@/lib/list-widths";
 import { onRejectedOps } from "@/lib/local-store";
 
@@ -91,13 +92,20 @@ export function TaskActionsProvider({ store, userId, timeZone, tasks, children }
             })
           : "one";
         if (!choice) return;
+        // M23: brakujące dokumenty („wymaga”) — pytanie, „Ukończ mimo to” zapisuje pominięcie.
+        const closing = choice === "all" ? [task, ...open] : [task];
+        const gate = await confirmDocGate(store, closing, now);
+        if (!gate || gate.skip.has(task.id)) return;
         if (choice === "all") {
           for (const child of open) {
+            if (gate.skip.has(child.id)) continue;
             const done = completeTaskOps({ ...child, recurrence: null }, { now, timeZone });
             result.ops.push(...done.ops);
             result.undo.push(...done.undo);
           }
         }
+        result.ops.push(...gate.waive.ops);
+        result.undo.push(...gate.waive.undo);
         await apply(store, result.ops);
         const today = localDateAt(now, timeZone);
         show(result.nextDue ? `„${task.title}” — następny termin: ${relativeDay(result.nextDue, today)}` : `Ukończono „${task.title}”`, result.undo);
@@ -374,6 +382,7 @@ export function TaskItem({ task, today, showDate = true, listName, depth = 0, pr
   const inTrash = trashed?.has(task.id) ?? false;
   const selected = !inTrash && selectedIds.has(task.id);
   const attachments = data.attachments.get(task.id)?.length ?? 0;
+  const docsMissing = useDocGates().get(task.id) ?? 0;
   const closed = task.kind === "habit" ? Boolean(habitDone) : !isOpen(task);
   // Przestrzeń albo lista udostępniona do podglądu, zadanie w koszu: da się otworzyć, ale nie odhaczyć.
   const readOnly = inTrash || !listEditable(data, task.listId);
@@ -484,6 +493,11 @@ export function TaskItem({ task, today, showDate = true, listName, depth = 0, pr
           ) : null}
           {task.status === "in_progress" || task.status === "waiting" ? <span>{task.status === "in_progress" ? "w trakcie" : "oczekuje"}</span> : null}
           {attachments && !attachmentsColumn ? <span title={`Załączniki: ${attachments}`}>📎 {attachments}</span> : null}
+          {docsMissing && !closed ? (
+            <span className="text-amber-700 dark:text-amber-300" title={`Brakujące dokumenty: ${docsMissing} — wstrzymują ukończenie`} data-testid="task-docs-missing">
+              📄 {docsMissing}
+            </span>
+          ) : null}
           {listName ? <span className="truncate">{listName}</span> : null}
           {tagsColumn ? null : <TagChips tags={tags} />}
         </span>

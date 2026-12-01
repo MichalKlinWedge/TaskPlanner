@@ -17,7 +17,7 @@ import { Recurrence } from '../recurrence.ts';
 import { ProjectTemplateContent } from '../templates.ts';
 import { ReviewStats } from '../review.ts';
 import { CompletedMode, FilterQuery, GroupBy, SortBy, SortDir } from '../views.ts';
-import { DocumentKind, DocumentRelationKind, DocumentStatus, GuestAccess, IsoWeekday, ListKind, LocalDate, LocalTime, Priority, ProjectStatus, ReminderKind, SortKey, TaskStatus } from './primitives.ts';
+import { DocumentKind, DocumentRelationKind, DocumentStatus, GuestAccess, RequiredDocumentStatus, TaskDocumentRole, IsoWeekday, ListKind, LocalDate, LocalTime, Priority, ProjectStatus, ReminderKind, SortKey, TaskStatus } from './primitives.ts';
 
 // ── Typy pomocnicze ──────────────────────────────────────────────────────────────────────────
 
@@ -564,6 +564,16 @@ export const DocumentVersionRow = z
   })
   .refine((v) => (v.storage_path === null) !== (v.url === null), { message: 'Wersja to plik albo link.', path: ['storage_path'] });
 
+/** Powiązanie zadania z dokumentem; `required_status` tylko przy „wymaga”, `waived_at` = „Ukończ mimo to”. */
+export const TaskDocumentRow = z.object({
+  id: Id,
+  task_id: Id,
+  document_id: Id,
+  role: TaskDocumentRole,
+  required_status: RequiredDocumentStatus.nullable(),
+  waived_at: Instant.nullable(),
+});
+
 /** Schemat wiersza po nazwie tabeli (formularze, walidacja operacji przed `mutate`). */
 export const MODEL = {
   workspaces: WorkspaceRow,
@@ -590,6 +600,7 @@ export const MODEL = {
   doc_folders: DocFolderRow,
   documents: DocumentRow,
   document_versions: DocumentVersionRow,
+  task_documents: TaskDocumentRow,
 } as const;
 export type ModelTable = keyof typeof MODEL;
 export type ModelRow<T extends ModelTable> = z.infer<(typeof MODEL)[T]>;

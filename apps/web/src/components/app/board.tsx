@@ -15,6 +15,7 @@ import { addBoardColumnOps, BOARD_BY, type BoardColumnDef, type TaskOp, boardCol
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 import { listEditable, type AppData } from "@/lib/app-data";
+import { confirmDocGate, useDocGates } from "@/lib/doc-gate";
 
 import { useAppEnv } from "./app-env";
 import { keyForTaskPanel } from "./full-view";
@@ -73,6 +74,7 @@ const Card = memo(function Card({ task, column, by, today, tags, listName, paren
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: cardId(column, task.id), data: { taskId: task.id, column } satisfies CardData, disabled: { draggable: readOnly } });
   const color = PRIORITY[task.priority]?.color ?? PRIORITY[4].color;
   const overdue = isOpen(task) && task.dueDate !== null && task.dueDate < today;
+  const docsMissing = useDocGates().get(task.id) ?? 0;
   return (
     <li
       ref={setNodeRef}
@@ -128,6 +130,11 @@ const Card = memo(function Card({ task, column, by, today, tags, listName, paren
         {task.recurrence ? <span title={describeRecurrence(task.recurrence)}>↻</span> : null}
         {by !== "status" && (task.status === "in_progress" || task.status === "waiting") ? <span>{task.status === "in_progress" ? "w trakcie" : "oczekuje"}</span> : null}
         {progress && progress.total ? <span title="Podzadania">☑ {progress.done}/{progress.total}</span> : null}
+        {docsMissing && isOpen(task) ? (
+          <span className="text-amber-700 dark:text-amber-300" title={`Brakujące dokumenty: ${docsMissing} — wstrzymują ukończenie`}>
+            📄 {docsMissing}
+          </span>
+        ) : null}
         {tags.map((tag) => (
           <span key={tag.id} className={`px-1.5 ${TAG_CHIP}`} style={tagChipStyle(tag.color)}>
             {tag.name}
@@ -408,6 +415,7 @@ export function Board({
   onSubtasks?: (shown: boolean) => void;
 }) {
   const { run, notify } = useTaskActions();
+  const { store } = useAppEnv();
   const showSubtasks = boardSubtasksShown(subtasks, smart?.options);
   const smartOptions = smart?.options;
   const options = useMemo(() => ({ ...smartOptions, subtasks: showSubtasks }), [smartOptions, showSubtasks]);
@@ -525,8 +533,19 @@ export function Board({
     if (same && sortBy && sort) return notify(`Kolejność kart ustala sortowanie „${sort.labels[sort.by] ?? sort.by}” — wybierz „${sort.labels.manual ?? "Ręcznie"}”, żeby układać karty.`);
     if (!same && target.fixed) return notify(`Na kolumnę „${target.label}” nie da się przenieść — wybierz dzień.`);
     if (by === "tag" && toKey !== "none" && from.column !== toKey && task.tagIds.includes(toKey)) return notify("Zadanie ma już ten tag.");
-    const { ops, undo } = boardDropOps(task, data.tasks, by, from.column, toKey, target.tasks, Math.max(0, index), { today: ctx.today, now: new Date(), timeZone: ctx.timeZone, sorted: !!sortBy });
-    void run(ops, from.column === toKey ? undefined : { text: `„${task.title}” → ${target.label}`, undo });
+    const drop = async () => {
+      const now = new Date();
+      // M23: karta na „Gotowe” — jak „Ukończ”, z pytaniem o brakujące dokumenty.
+      const gate = by === "status" && toKey === "done" && !same ? await confirmDocGate(store, [task], now) : null;
+      if (gate === null && by === "status" && toKey === "done" && !same) return;
+      const { ops, undo } = boardDropOps(task, data.tasks, by, from.column, toKey, target.tasks, Math.max(0, index), { today: ctx.today, now, timeZone: ctx.timeZone, sorted: !!sortBy });
+      if (gate) {
+        ops.push(...gate.waive.ops);
+        undo.push(...gate.waive.undo);
+      }
+      void run(ops, same ? undefined : { text: `„${task.title}” → ${target.label}`, undo });
+    };
+    void drop();
   };
 
   return (

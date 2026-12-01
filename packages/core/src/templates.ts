@@ -7,6 +7,10 @@
  * w projekcie), każda data jako przesunięcie w dniach kalendarzowych, `endDay` = koniec projektu
  * (bez końca — najpóźniejsza data). Szablon bez żadnej daty daje projekt bez dat.
  *
+ * Wersja 2 (dokumenty projektu, M23 / D2): podfoldery folderu projektu, dokumenty jako zaślepki (bez wersji,
+ * nowy projekt dostaje je w statusie „Wymagany”) i powiązania zadań z dokumentami. Szablon bez dokumentów
+ * zapisuje się dalej jako wersja 1 — starsze aplikacje mogą go użyć.
+ *
  * Szablon to wiersz `project_templates` w zakresie osobistym; cała treść w jednym polu `content`
  * (LWW zastępuje szablon w całości). Ten moduł nie importuje `schemas/model.ts` (który importuje
  * stąd schemat treści).
@@ -15,16 +19,20 @@ import { z } from 'zod';
 
 import { addDays, daysBetween } from './dates.ts';
 import { plural } from './format.ts';
-import { uuidv7 } from './ids.ts';
+import { uuidv5, uuidv7 } from './ids.ts';
 import { formatRrule, parseRrule } from './recurrence.ts';
 import { keyBetween, renumber } from './sort-key.ts';
-import { LocalDate, LocalTime, Priority } from './schemas/primitives.ts';
+import { DocumentKind, LocalDate, LocalTime, Priority, RequiredDocumentStatus, TaskDocumentRole } from './schemas/primitives.ts';
+import { linkRoleProblem, taskDocumentId } from './task-documents.ts';
 import { MAX_TASK_DEPTH, taskTagOps, type QuickAddScope, type TaskOp } from './tasks.ts';
 
 // ── Schemat treści ───────────────────────────────────────────────────────────────────────────
 
-/** Wersja formatu treści; nowsza od znanej = szablon z nowszej aplikacji (nie da się go użyć). */
-export const TEMPLATE_VERSION = 1;
+/**
+ * Najnowsza wersja formatu treści; nowsza od znanej = szablon z nowszej aplikacji (nie da się go użyć).
+ * 2 = foldery, dokumenty i powiązania (zapisywana tylko, gdy szablon je ma).
+ */
+export const TEMPLATE_VERSION = 2;
 
 /** Przesunięcie w dniach względem początku projektu (± 10 lat). */
 const Day = z.number().int().min(-3660).max(3660);
@@ -76,10 +84,29 @@ export type TemplateTask = z.infer<typeof TemplateTask>;
 export const TemplateDependency = z.object({ from: Key, to: Key, lagDays: z.number().int().min(-365).max(365) });
 export type TemplateDependency = z.infer<typeof TemplateDependency>;
 
+/** Podfolder folderu projektu (`parent` `null` = bezpośrednio w folderze projektu). */
+export const TemplateFolder = z.object({ key: Key, parent: Key.nullable(), name: Name(120) });
+export type TemplateFolder = z.infer<typeof TemplateFolder>;
+
+/** Dokument-zaślepka (bez plików i wersji); `folder` `null` = folder projektu. */
+export const TemplateDocument = z.object({
+  key: Key,
+  folder: Key.nullable(),
+  kind: DocumentKind,
+  title: Name(255),
+  number: z.string().trim().min(1).max(60).nullable(),
+  descriptionMd: z.string().max(20_000).nullable(),
+  dueDay: Day.nullable(),
+});
+export type TemplateDocument = z.infer<typeof TemplateDocument>;
+
+export const TemplateDocumentLink = z.object({ task: Key, document: Key, role: TaskDocumentRole, requiredStatus: RequiredDocumentStatus.nullable() });
+export type TemplateDocumentLink = z.infer<typeof TemplateDocumentLink>;
+
 /** `project_templates.content`. */
 export const ProjectTemplateContent = z
   .object({
-    version: z.literal(TEMPLATE_VERSION),
+    version: z.union([z.literal(1), z.literal(TEMPLATE_VERSION)]),
     project: z.object({
       color: Hex.nullable(),
       icon: z.string().min(1).max(40).nullable(),
@@ -94,6 +121,10 @@ export const ProjectTemplateContent = z
     /** Zadania w kolejności: rodzic przed podzadaniami, rodzeństwo w kolejności ręcznej. */
     tasks: z.array(TemplateTask).max(2000),
     dependencies: z.array(TemplateDependency).max(5000),
+    /** Od wersji 2; foldery w kolejności: rodzic przed podfolderami. */
+    folders: z.array(TemplateFolder).max(500).default([]),
+    documents: z.array(TemplateDocument).max(2000).default([]),
+    documentLinks: z.array(TemplateDocumentLink).max(5000).default([]),
   })
   .superRefine((content, ctx) => {
     const depth = new Map<string, number>();
@@ -110,6 +141,22 @@ export const ProjectTemplateContent = z
     content.dependencies.forEach((d, index) => {
       if (!depth.has(d.from) || !depth.has(d.to) || d.from === d.to) ctx.addIssue({ code: 'custom', message: 'Zależność bez zadania.', path: ['dependencies', index] });
     });
+    // Folder projektu = poziom 1, podfoldery najwyżej do poziomu 8 (`MAX_FOLDER_DEPTH`).
+    const folderDepth = new Map<string, number>();
+    content.folders.forEach((f, index) => {
+      const parentDepth = f.parent === null ? 1 : folderDepth.get(f.parent);
+      if (folderDepth.has(f.key) || parentDepth === undefined || parentDepth + 1 > 8) ctx.addIssue({ code: 'custom', message: 'Zły folder szablonu.', path: ['folders', index] });
+      folderDepth.set(f.key, (parentDepth ?? 1) + 1);
+    });
+    const docs = new Set<string>();
+    content.documents.forEach((d, index) => {
+      if (docs.has(d.key) || (d.folder !== null && !folderDepth.has(d.folder))) ctx.addIssue({ code: 'custom', message: 'Zły dokument szablonu.', path: ['documents', index] });
+      docs.add(d.key);
+    });
+    content.documentLinks.forEach((l, index) => {
+      if (!depth.has(l.task) || !docs.has(l.document)) ctx.addIssue({ code: 'custom', message: 'Powiązanie bez zadania albo dokumentu.', path: ['documentLinks', index] });
+    });
+    if (content.version === 1 && (content.folders.length || content.documents.length)) ctx.addIssue({ code: 'custom', message: 'Dokumenty wymagają wersji 2.', path: ['version'] });
   });
 export type ProjectTemplateContent = z.infer<typeof ProjectTemplateContent>;
 
@@ -162,6 +209,10 @@ export interface ProjectSource {
   tags: readonly { task_id: string; name: string }[];
   reminders: readonly { task_id: string; kind: string; offset_min: number | null; at_date: string | null; at_time: string | null }[];
   dependencies: readonly { predecessor_id: string; successor_id: string; lag_days: number }[];
+  /** Foldery projektu (z folderem projektu, `root_list_id`) i jego dokumenty; brak = szablon bez dokumentów. */
+  folders?: readonly { id: string; parent_id: string | null; root_list_id: string | null; name: string | null; sort_key: string; deleted_at?: string | null }[];
+  documents?: readonly { id: string; folder_id: string; kind: string; title: string; number: string | null; description_md: string | null; due_date: string | null; sort_key: string; deleted_at?: string | null }[];
+  documentLinks?: readonly { task_id: string; document_id: string; role: string; required_status: string | null }[];
 }
 
 const byKey = <T extends { sort_key: string; id: string }>(a: T, b: T) => (a.sort_key < b.sort_key ? -1 : a.sort_key > b.sort_key ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
@@ -204,6 +255,28 @@ function scheduleParts(recurrence: unknown): { rrule: string; anchor: LocalDate;
   }
 }
 
+/** Id folderu projektu (= core `projectFolderId`; bez importu `documents.ts`, który ciągnie `schemas/model.ts`). */
+const rootFolderId = (listId: string): string => uuidv5(`doc-root:${listId}`);
+
+/** Podfoldery folderu projektu (rodzic przed dzieckiem, w kolejności) i dokumenty w nich, z kluczami szablonu. */
+function templateDocuments(source: ProjectSource) {
+  const folders = (source.folders ?? []).filter((f) => !f.deleted_at);
+  const rootId = folders.find((f) => f.root_list_id)?.id ?? null;
+  const ordered: NonNullable<ProjectSource['folders']>[number][] = [];
+  const walk = (parent: string, depth: number) => {
+    if (depth >= 8) return;
+    for (const f of folders.filter((f) => f.parent_id === parent).sort(byKey)) {
+      ordered.push(f);
+      walk(f.id, depth + 1);
+    }
+  };
+  if (rootId) walk(rootId, 1);
+  const folderKey = new Map(ordered.map((f, i) => [f.id, `f${(i + 1).toString(36)}`]));
+  const docs = (source.documents ?? []).filter((d) => !d.deleted_at && (d.folder_id === rootId || folderKey.has(d.folder_id))).sort(byKey);
+  const docKey = new Map(docs.map((d, i) => [d.id, `d${(i + 1).toString(36)}`]));
+  return { rootId, folders: ordered, folderKey, docs, docKey };
+}
+
 /**
  * Projekt → treść szablonu. Status, ukończenia, osoby, komentarze, załączniki, czas i pozycje
  * karteczek pomijane; zadania anulowane, w koszu i nawyki — razem z poddrzewem.
@@ -219,6 +292,8 @@ export function projectTemplateContent(source: ProjectSource): ProjectTemplateCo
     for (const value of [task.start_date, task.due_date, scheduleParts(task.recurrence)?.anchor]) if (isDate(value)) dates.push(value);
   }
   for (const r of reminders) if (r.kind === 'absolute' && isDate(r.at_date)) dates.push(r.at_date);
+  const docParts = templateDocuments(source);
+  for (const d of docParts.docs) if (isDate(d.due_date)) dates.push(d.due_date);
   const end = isDate(source.list.end_date) ? source.list.end_date : null;
   const base = isDate(source.list.start_date) ? source.list.start_date : [...dates, ...(end ? [end] : [])].sort()[0] ?? null;
   const day = (date: unknown): number | null => (base && isDate(date) ? daysBetween(base, date) : null);
@@ -230,7 +305,7 @@ export function projectTemplateContent(source: ProjectSource): ProjectTemplateCo
   const columnIndex = new Map(boardColumns.map((c, i) => [c.id, i]));
 
   const content: ProjectTemplateContent = {
-    version: TEMPLATE_VERSION,
+    version: 1,
     project: {
       color: source.list.color && /^#[0-9a-fA-F]{6}$/.test(source.list.color) ? source.list.color : null,
       icon: source.list.icon || null,
@@ -278,7 +353,30 @@ export function projectTemplateContent(source: ProjectSource): ProjectTemplateCo
     dependencies: source.dependencies
       .filter((d) => keyOf.has(d.predecessor_id) && keyOf.has(d.successor_id) && d.predecessor_id !== d.successor_id)
       .map((d) => ({ from: keyOf.get(d.predecessor_id)!, to: keyOf.get(d.successor_id)!, lagDays: Math.max(-365, Math.min(365, Math.round(d.lag_days))) })),
+    folders: docParts.folders.map((f) => ({
+      key: docParts.folderKey.get(f.id)!,
+      parent: f.parent_id === docParts.rootId ? null : docParts.folderKey.get(f.parent_id!)!,
+      name: (f.name ?? '').trim().slice(0, 120) || 'Folder',
+    })),
+    documents: docParts.docs.map((d) => ({
+      key: docParts.docKey.get(d.id)!,
+      folder: d.folder_id === docParts.rootId ? null : docParts.folderKey.get(d.folder_id)!,
+      kind: DocumentKind.safeParse(d.kind).success ? (d.kind as DocumentKind) : 'file',
+      title: d.title.trim().slice(0, 255) || 'Dokument',
+      number: d.number?.trim().slice(0, 60) || null,
+      descriptionMd: d.description_md?.slice(0, 20_000) || null,
+      dueDay: day(d.due_date),
+    })),
+    documentLinks: (source.documentLinks ?? [])
+      .filter((l) => keyOf.has(l.task_id) && docParts.docKey.has(l.document_id) && TaskDocumentRole.safeParse(l.role).success)
+      .map((l) => ({
+        task: keyOf.get(l.task_id)!,
+        document: docParts.docKey.get(l.document_id)!,
+        role: l.role as TaskDocumentRole,
+        requiredStatus: l.role === 'requires' ? (RequiredDocumentStatus.safeParse(l.required_status).success ? (l.required_status as RequiredDocumentStatus) : 'ready') : null,
+      })),
   };
+  content.version = content.folders.length || content.documents.length ? TEMPLATE_VERSION : 1;
   return ProjectTemplateContent.parse(content);
 }
 
@@ -407,7 +505,62 @@ export function projectFromTemplateOps(content: ProjectTemplateContent, target: 
       patch: { predecessor_id: ids.get(d.from)!, successor_id: ids.get(d.to)!, kind: 'finish_to_start', lag_days: d.lagDays },
     });
   }
+  ops.push(...templateDocumentOps(content, listId, ids, date, newId));
   return { listId, ops };
+}
+
+/** Wersja 2: folder projektu, podfoldery, zaślepki „Wymagany” i powiązania z zadaniami. */
+function templateDocumentOps(
+  content: ProjectTemplateContent,
+  listId: string,
+  taskIds: ReadonlyMap<string, string>,
+  date: (offset: number | null) => LocalDate | null,
+  newId: () => string,
+): TaskOp[] {
+  if (!content.folders.length && !content.documents.length) return [];
+  const rootId = rootFolderId(listId);
+  const ops: TaskOp[] = [{ table: 'doc_folders', id: rootId, patch: { root_list_id: listId, sort_key: 'n' } }];
+  const folderIds = new Map(content.folders.map((f) => [f.key, newId()]));
+  const folderOrder = renumber(content.folders.length);
+  content.folders.forEach((f, i) => {
+    ops.push({ table: 'doc_folders', id: folderIds.get(f.key)!, patch: { parent_id: f.parent ? folderIds.get(f.parent)! : rootId, name: f.name, sort_key: folderOrder[i]! } });
+  });
+  const docIds = new Map(content.documents.map((d) => [d.key, newId()]));
+  const docOrder = renumber(content.documents.length);
+  content.documents.forEach((d, i) => {
+    ops.push({
+      table: 'documents',
+      id: docIds.get(d.key)!,
+      patch: {
+        folder_id: d.folder ? folderIds.get(d.folder)! : rootId,
+        kind: d.kind,
+        title: d.title,
+        status: 'required',
+        number: d.number,
+        due_date: date(d.dueDay),
+        description_md: d.descriptionMd,
+        sort_key: docOrder[i]!,
+        deleted_at: null,
+      },
+    });
+  });
+  const tasks = new Map(content.tasks.map((t) => [t.key, t]));
+  const seen = new Set<string>();
+  for (const l of content.documentLinks) {
+    // Zadanie z powtarzaniem może tylko „dotyczyć” dokumentu (`linkRoleProblem`).
+    const role = linkRoleProblem({ kind: 'task', recurrence: tasks.get(l.task)!.recurrence }, l.role) ? 'reference' : l.role;
+    const taskId = taskIds.get(l.task)!;
+    const documentId = docIds.get(l.document)!;
+    const id = taskDocumentId(taskId, documentId, role);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    ops.push({
+      table: 'task_documents',
+      id,
+      patch: { task_id: taskId, document_id: documentId, role, required_status: role === 'requires' ? (l.requiredStatus ?? 'ready') : null, waived_at: null, deleted_at: null },
+    });
+  }
+  return ops;
 }
 
 function recurrenceFrom(recurrence: TemplateRecurrence | null, date: (offset: number | null) => LocalDate | null): Record<string, unknown> | null {
@@ -490,6 +643,7 @@ export function templateSummary(content: ProjectTemplateContent | null): string 
   return [
     plural(content.tasks.length, TASKS),
     content.dependencies.length ? plural(content.dependencies.length, DEPENDENCIES) : null,
+    content.documents.length ? plural(content.documents.length, ['dokument', 'dokumenty', 'dokumentów']) : null,
     content.project.endDay === null ? 'bez dat' : plural(content.project.endDay + 1, DAYS),
   ]
     .filter(Boolean)

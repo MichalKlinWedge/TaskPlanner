@@ -109,6 +109,7 @@ import { useTrash } from "@/lib/trash";
 import { BreakdownField } from "./ai-breakdown";
 import { AppEnvProvider, useAppEnv } from "./app-env";
 import { AttachmentsField, useAttachments } from "./attachments";
+import { TaskDocumentsField } from "./task-documents";
 import { confirmTrash } from "./choice-dialog";
 import { TaskTimeField } from "./focus";
 import { applyTextEdit, MarkdownModeSwitch, useMarkdownInput } from "./markdown-input";
@@ -352,8 +353,9 @@ function TaskDetails({ task, trash }: { task: ViewTask; trash?: TrashPreview<Tra
             <Select
               value={task.status}
               onChange={(e) =>
-                // „Gotowe” w otwartej serii = ukończenie wystąpienia (jak kółko), nie zamknięcie całej serii.
-                e.target.value === "done" && task.kind === "task" && task.recurrence && isOpen(task)
+                // „Gotowe” otwartego zadania = jak kółko: w serii ukończenie wystąpienia (nie zamknięcie całej serii),
+                // pytanie o otwarte podzadania i brakujące dokumenty (M23), „Cofnij”.
+                e.target.value === "done" && task.kind === "task" && isOpen(task)
                   ? void toggle(task)
                   : void update(e.target.value === "done" || e.target.value === "cancelled" ? { status: e.target.value, completed_at: new Date().toISOString() } : { status: e.target.value, completed_at: null })
               }
@@ -486,6 +488,8 @@ function TaskDetails({ task, trash }: { task: ViewTask; trash?: TrashPreview<Tra
       </EditableSections>
 
       <AttachmentsField key={`att:${task.id}`} task={task} readOnly={readOnly} />
+
+      {trash ? null : <TaskDocumentsField key={`docs:${task.id}`} task={task} readOnly={readOnly} />}
 
       <RemindersField key={`rem:${task.id}`} task={task} trashed={!!trash} />
 

@@ -35,6 +35,12 @@ export const DocumentStatus = z.enum(['required', 'draft', 'review', 'ready', 'o
 export type DocumentStatus = z.infer<typeof DocumentStatus>;
 export const DocumentRelationKind = z.enum(['reply_to', 'supersedes', 'derived_from', 'attachment_of']);
 export type DocumentRelationKind = z.infer<typeof DocumentRelationKind>;
+/** Powiązanie zadania z dokumentem (M23, D2). */
+export const TaskDocumentRole = z.enum(['requires', 'produces', 'reference']);
+export type TaskDocumentRole = z.infer<typeof TaskDocumentRole>;
+/** Status, którego wymaga zadanie („wymaga”): co najmniej ten ('draft' = wystarczy, że jest). */
+export const RequiredDocumentStatus = z.enum(['draft', 'review', 'ready']);
+export type RequiredDocumentStatus = z.infer<typeof RequiredDocumentStatus>;
 
 export const ProjectStatus = z.enum(['active', 'on_hold', 'done']);
 export type ProjectStatus = z.infer<typeof ProjectStatus>;

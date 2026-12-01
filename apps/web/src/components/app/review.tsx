@@ -54,6 +54,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 
 import { useAiAccount } from "@/lib/ai";
 import { listEditable } from "@/lib/app-data";
+import { confirmDocGate } from "@/lib/doc-gate";
 import { useLocalQuery } from "@/lib/local-store";
 import type { Route } from "@/lib/route";
 import { useOnline } from "@/lib/use-online";
@@ -172,12 +173,20 @@ const confirmReviewTrash = (all: readonly ViewTask[], task: ViewTask): Promise<b
 function useDecide() {
   const { data, today, timeZone, store } = useAppEnv();
   const { run, notify } = useTaskActions();
-  return (task: ViewTask, action: ReviewAction): boolean | null => {
+  return async (task: ViewTask, action: ReviewAction): Promise<boolean | null> => {
     if (store.staleLeader) {
       notify(STALE_LEADER_MESSAGE);
       return null;
     }
-    const { ops, undo } = bulkTaskOps([task], data.tasks, reviewBulkAction(action), { today, now: new Date(), timeZone });
+    const now = new Date();
+    // M23: ukończenie zadania z brakującymi dokumentami — pytanie jak przy „Ukończ”.
+    const gate = action.kind === "done" ? await confirmDocGate(store, [task], now) : null;
+    if (action.kind === "done" && !gate) return null;
+    const { ops, undo } = bulkTaskOps([task], data.tasks, reviewBulkAction(action), { today, now, timeZone });
+    if (gate && ops.length) {
+      ops.push(...gate.waive.ops);
+      undo.push(...gate.waive.undo);
+    }
     if (!ops.length) {
       if (action.kind === "someday" && task.recurrence) notify("Seria nie może być „kiedyś” — zakończ ją w panelu zadania albo wybierz datę.");
       return false;
@@ -298,7 +307,7 @@ export function DailyReview({ ctx, settings, onExit, navigate }: { ctx: ViewCont
     if (!task) return;
     setPicking(false);
     if (action.kind === "delete" && !(await confirmReviewTrash(data.tasks, task))) return;
-    const decided = decide(task, action);
+    const decided = await decide(task, action);
     if (decided === null) return;
     if (decided || action.kind === "today") setLog((l) => [...l, { task: item!.task, action }]);
     go(index + 1);
@@ -569,7 +578,7 @@ export function WeeklyReview({ ctx, onExit, navigate }: { ctx: ViewContext; onEx
   const act = async (task: ViewTask, action: ReviewAction) => {
     setPicking(null);
     if (action.kind === "delete" && !(await confirmReviewTrash(data.tasks, task))) return;
-    const result = decide(task, action);
+    const result = await decide(task, action);
     if (result) {
       decided.current.add(task.id);
       setLog((l) => [...l, { task, action }]);

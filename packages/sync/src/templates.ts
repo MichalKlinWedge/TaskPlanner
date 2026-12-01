@@ -32,7 +32,23 @@ export async function readProjectSource(query: BackupQuery, listId: string, user
       where deleted_at is null and predecessor_id in (${inProject}) and successor_id in (${inProject}) order by rowid`,
     [listId, listId],
   );
+  // Dokumenty projektu (szablon v2): foldery i dokumenty z `list_id` projektu (bez wersji), powiązania zadań.
+  const folders = await query<NonNullable<ProjectSource['folders']>[number]>(
+    'select id, parent_id, root_list_id, name, sort_key from doc_folders where list_id = ? and deleted_at is null',
+    [listId],
+  );
+  const documents = await query<NonNullable<ProjectSource['documents']>[number]>(
+    'select id, folder_id, kind, title, number, description_md, due_date, sort_key from documents where list_id = ? and deleted_at is null',
+    [listId],
+  );
+  const documentLinks = await query<NonNullable<ProjectSource['documentLinks']>[number]>(
+    `select task_id, document_id, role, required_status from task_documents where deleted_at is null and task_id in (${inProject}) order by rowid`,
+    [listId],
+  );
   return {
+    folders,
+    documents,
+    documentLinks,
     list: decodeRow<ProjectSource['list']>('lists', list),
     tasks,
     tags: tags.filter((t): t is { task_id: string; name: string } => Boolean(t.name)),

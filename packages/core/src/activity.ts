@@ -1,11 +1,12 @@
 /**
  * Historia zmian zadania (M3): wiersze `activity_log` → czytelne wpisy. Serwer zapisuje zmienione pola zadania,
- * dodane / usunięte tagi (`tag_added`, `tag_removed`) i wysyłki integracji (`delivery`); `source` = zmiana
+ * dodane / usunięte tagi (`tag_added`, `tag_removed`), wysyłki integracji (`delivery`), powiązania z dokumentami
+ * (`doc_linked`, `doc_unlinked`, „Ukończ mimo to” = `doc_waived`, `doc_unwaived`); `source` = zmiana
  * z integracji (reguła po udanej wysyłce, Kalendarz Google). Nazwa reguły jest znana tylko jej właścicielowi
  * (`names.rules` = reguły z lokalnej bazy) — inni widzą samą usługę.
  */
 import { shortDate } from './format.ts';
-import { PRIORITY, TASK_FIELD, TASK_STATUS } from './labels.ts';
+import { PRIORITY, TASK_DOCUMENT_ROLE, TASK_FIELD, TASK_STATUS } from './labels.ts';
 import { pluginDef } from './plugins/catalog.ts';
 import type { LocalDate } from './schemas/primitives.ts';
 
@@ -79,6 +80,18 @@ function fieldText(field: string, v: unknown, names: ActivityNames): string {
 
 const tagName = (v: unknown) => String(object(v).name ?? '');
 
+/** Powiązanie z dokumentem w historii zadania. */
+function documentText(field: string, v: unknown): string {
+  const d = object(v);
+  const title = `„${String(d.title ?? 'dokument')}”`;
+  const role = TASK_DOCUMENT_ROLE[d.role as keyof typeof TASK_DOCUMENT_ROLE]?.label.toLowerCase();
+  if (field === 'doc_linked') return `Powiązano dokument ${title}${role ? ` (${role})` : ''}`;
+  if (field === 'doc_unlinked') return `Usunięto powiązanie z dokumentem ${title}`;
+  if (field === 'doc_waived') return `Ukończono mimo braku dokumentu ${title}`;
+  return `Cofnięto pominięcie braku dokumentu ${title}`;
+}
+const DOCUMENT_FIELDS = new Set(['doc_linked', 'doc_unlinked', 'doc_waived', 'doc_unwaived']);
+
 /**
  * Wiersze (od najnowszych) → wpisy w tej samej kolejności. Sąsiednie wiersze jednej transakcji (ta sama chwila
  * i źródło, np. nowe zadanie z tagami) to jeden wpis; tagi są w nim zebrane w jedną linię. Kolejność ręczna
@@ -106,6 +119,7 @@ export function activityEntries(rows: readonly ActivityRow[], names: ActivityNam
         if (field === 'tag_added') added.push(tagName(v));
         else if (field === 'tag_removed') removed.push(tagName(v));
         else if (field === 'delivery') lines.push(deliveryText(v, names));
+        else if (DOCUMENT_FIELDS.has(field)) lines.push(documentText(field, v));
         else lines.push(`${TASK_FIELD[field] ?? field}: ${fieldText(field, v, names)}`);
       }
     }

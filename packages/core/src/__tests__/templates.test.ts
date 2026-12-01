@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { projectFolderId } from '../documents.ts';
 import { tagId, taskTagId } from '../ids.ts';
 import { MODEL } from '../schemas/model.ts';
 import {
@@ -16,6 +17,7 @@ import {
   templateSummary,
   type ProjectSource,
 } from '../templates.ts';
+import { taskDocumentId } from '../task-documents.ts';
 import type { TaskOp } from '../tasks.ts';
 
 const USER = '00000000-0000-4000-8000-000000000001';
@@ -250,7 +252,8 @@ describe('treść i wiersze szablonów', () => {
 
   it('wiersz z lokalnej bazy: JSON tekstem; nowsza wersja → brak treści', () => {
     expect(projectTemplateOf({ id: 't', name: 'A', sort_key: 'a', content: JSON.stringify(content) }).content).toEqual(content);
-    expect(parseTemplateContent({ ...content, version: 2 })).toBeNull();
+    expect(parseTemplateContent({ ...content, version: 3 })).toBeNull();
+    expect(content.version).toBe(1);
     expect(parseTemplateContent('{')).toBeNull();
     expect(templateSummary(null)).toMatch('nowszej wersji');
     expect(templateSummary(content)).toBe('6 zadań · 3 zależności · 20 dni');
@@ -273,5 +276,85 @@ describe('treść i wiersze szablonów', () => {
       ops: [{ table: 'project_templates', id: 't1', patch: { deleted_at: '2026-11-23T10:00:00.000Z' } }],
       undo: [{ table: 'project_templates', id: 't1', patch: { deleted_at: null } }],
     });
+  });
+});
+
+describe('szablon v2: dokumenty projektu', () => {
+  const ROOT = '00000000-0000-4000-8000-0000000000f0';
+  const withDocs = (): ProjectSource => ({
+    ...source(),
+    folders: [
+      { id: ROOT, parent_id: null, root_list_id: 'lista', name: null, sort_key: 'n' },
+      { id: 'f-umowy', parent_id: ROOT, root_list_id: null, name: 'Umowy', sort_key: 'a' },
+      { id: 'f-aneksy', parent_id: 'f-umowy', root_list_id: null, name: 'Aneksy', sort_key: 'a' },
+      { id: 'f-kosz', parent_id: ROOT, root_list_id: null, name: 'Stare', sort_key: 'b', deleted_at: '2026-12-01T00:00:00Z' },
+    ],
+    documents: [
+      { id: 'd-pozw', folder_id: ROOT, kind: 'file', title: 'Pozwolenie', number: 'PB/1', description_md: null, due_date: '2026-12-04', sort_key: 'a' },
+      { id: 'd-umowa', folder_id: 'f-umowy', kind: 'note', title: 'Umowa', number: null, description_md: 'Wzór', due_date: null, sort_key: 'b' },
+      { id: 'd-obcy', folder_id: 'inny-projekt', kind: 'file', title: 'Obcy', number: null, description_md: null, due_date: null, sort_key: 'c' },
+    ],
+    documentLinks: [
+      { task_id: 'b', document_id: 'd-pozw', role: 'requires', required_status: 'review' },
+      { task_id: 'a', document_id: 'd-umowa', role: 'produces', required_status: null },
+      { task_id: 'c', document_id: 'd-pozw', role: 'requires', required_status: 'ready' },
+      { task_id: 'b', document_id: 'd-obcy', role: 'reference', required_status: null },
+      { task_id: 'x', document_id: 'd-umowa', role: 'reference', required_status: null },
+    ],
+  });
+
+  it('migawka: podfoldery, dokumenty z datą względną, powiązania tylko w projekcie', () => {
+    const c = projectTemplateContent(withDocs());
+    expect(c.version).toBe(2);
+    expect(c.folders).toEqual([
+      { key: 'f1', parent: null, name: 'Umowy' },
+      { key: 'f2', parent: 'f1', name: 'Aneksy' },
+    ]);
+    expect(c.documents.map((d) => [d.key, d.folder, d.title, d.number, d.dueDay])).toEqual([
+      ['d1', null, 'Pozwolenie', 'PB/1', 3],
+      ['d2', 'f1', 'Umowa', null, null],
+    ]);
+    expect(c.documentLinks).toEqual([
+      { task: c.tasks.find((t) => t.title === 'Projekt')!.key, document: 'd1', role: 'requires', requiredStatus: 'review' },
+      { task: c.tasks.find((t) => t.title === 'Analiza')!.key, document: 'd2', role: 'produces', requiredStatus: null },
+      { task: c.tasks.find((t) => t.title === 'Wdrożenie')!.key, document: 'd1', role: 'requires', requiredStatus: 'ready' },
+    ]);
+    expect(templateSummary(c)).toBe('6 zadań · 3 zależności · 2 dokumenty · 20 dni');
+  });
+
+  it('nowy projekt: folder projektu, podfoldery, zaślepki „Wymagany” i powiązania (seria tylko „dotyczy”)', () => {
+    const c = projectTemplateContent(withDocs());
+    const { listId, ops } = projectFromTemplateOps(c, { userId: USER, workspaceId: WORKSPACE, name: 'Nowy', anchor: { kind: 'start', date: '2027-01-04' }, tags: [], newId: counter() });
+    const root = projectFolderId(listId);
+    const folders = ofTable(ops, 'doc_folders');
+    expect(folders[0]).toEqual({ table: 'doc_folders', id: root, patch: { root_list_id: listId, sort_key: 'n' } });
+    expect(folders.slice(1).map((f) => [f.patch.name, f.patch.parent_id === root])).toEqual([
+      ['Umowy', true],
+      ['Aneksy', false],
+    ]);
+    const docs = ofTable(ops, 'documents');
+    expect(docs.map((d) => [d.patch.title, d.patch.status, d.patch.due_date, d.patch.folder_id === root])).toEqual([
+      ['Pozwolenie', 'required', '2027-01-07', true],
+      ['Umowa', 'required', null, false],
+    ]);
+    const id = (title: string) => ofTable(ops, 'tasks').find((t) => t.patch.title === title)!.id;
+    expect(ofTable(ops, 'task_documents')).toEqual([
+      { table: 'task_documents', id: taskDocumentId(id('Projekt'), docs[0]!.id, 'requires'), patch: expect.objectContaining({ role: 'requires', required_status: 'review', task_id: id('Projekt') }) },
+      { table: 'task_documents', id: taskDocumentId(id('Analiza'), docs[1]!.id, 'produces'), patch: expect.objectContaining({ role: 'produces', required_status: null }) },
+      { table: 'task_documents', id: taskDocumentId(id('Wdrożenie'), docs[0]!.id, 'reference'), patch: expect.objectContaining({ role: 'reference', required_status: null }) },
+    ]);
+    for (const op of [...folders, ...docs, ...ofTable(ops, 'task_documents')]) {
+      const schema = MODEL[op.table as keyof typeof MODEL];
+      const base = { doc_folders: { scope_id: WORKSPACE, list_id: null, parent_id: null, root_list_id: null, name: null }, documents: { scope_id: WORKSPACE, list_id: null, valid_until: null, current_version_id: null, relations: null, email: null, owner_id: null, excerpt: null }, task_documents: { scope_id: WORKSPACE } }[op.table as 'documents'];
+      const row = { ...base, ...op.patch };
+      expect(schema.safeParse({ id: op.id, ...row }).error).toBeUndefined();
+    }
+  });
+
+  it('schemat: v1 bez dokumentów, powiązanie bez dokumentu odrzucone', () => {
+    const c = projectTemplateContent(withDocs());
+    expect(ProjectTemplateContent.safeParse({ ...c, version: 1 }).success).toBe(false);
+    expect(ProjectTemplateContent.safeParse({ ...c, documentLinks: [{ ...c.documentLinks[0]!, document: 'brak' }] }).success).toBe(false);
+    expect(ProjectTemplateContent.safeParse({ ...c, documents: [{ ...c.documents[0]!, folder: 'brak' }] }).success).toBe(false);
   });
 });

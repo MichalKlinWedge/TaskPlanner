@@ -1019,6 +1019,38 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"task_documents": {
+                  Row: {
+                    "created_at": string,"created_by": string | null,"deleted_at": string | null,"document_id": string,"field_clock": NonNullable<Json>,"id": string,"required_status": string | null,"role": string,"row_version": number,"scope_id": string,"task_id": string,"updated_at": string,"waived_at": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by"?: string | null,"deleted_at"?: string | null,"document_id": string,"field_clock"?: NonNullable<Json>,"id": string,"required_status"?: string | null,"role": string,"row_version"?: number,"scope_id": string,"task_id": string,"updated_at"?: string,"waived_at"?: string | null
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string | null,"deleted_at"?: string | null,"document_id"?: string,"field_clock"?: NonNullable<Json>,"id"?: string,"required_status"?: string | null,"role"?: string,"row_version"?: number,"scope_id"?: string,"task_id"?: string,"updated_at"?: string,"waived_at"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "task_documents_document_id_fkey"
+      columns: ["document_id"]
+isOneToOne: false
+      referencedRelation: "documents"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "task_documents_scope_id_fkey"
+      columns: ["scope_id"]
+isOneToOne: false
+      referencedRelation: "sync_scopes"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "task_documents_task_id_fkey"
+      columns: ["task_id"]
+isOneToOne: false
+      referencedRelation: "tasks"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"task_participants": {
                   Row: {
                     "collaborator_id": string,"created_at": string,"created_by": string | null,"deleted_at": string | null,"field_clock": NonNullable<Json>,"id": string,"row_version": number,"scope_id": string,"task_id": string,"updated_at": string
