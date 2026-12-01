@@ -12,6 +12,8 @@
  */
 import {
   DOCUMENT_STATUS_HINT,
+  accountPerson,
+  columnDate,
   createDocumentOps,
   createFolderOps,
   deleteFolderOps,
@@ -24,6 +26,7 @@ import {
   folderNameProblem,
   folderPath,
   linkVersionOp,
+  localDateTimeAt,
   moveFolderOps,
   moveFolderProblem,
   parseHttpUrl,
@@ -34,22 +37,25 @@ import {
   sha256Hex,
   smartFolderDocs,
   titleFromFileName,
+  type AccountPerson,
   type DocItem,
   type DocVersion,
   type FolderNode,
   type SmartFolder,
   type TaskOp,
 } from "@taskplanner/core";
-import { useRef, useState, type DragEvent, type FormEvent, type ReactNode } from "react";
+import { useMemo, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from "react";
 
 import { useDocuments, type DocumentsData } from "@/lib/documents";
 import { isEmailFile, prepareEmailImport } from "@/lib/email-import";
 import { useLocalQuery } from "@/lib/local-store";
 import { routeHash } from "@/lib/route";
+import { useWorkspaceMembers } from "@/lib/sharing";
 
 import { useAppEnv } from "./app-env";
 import { useAttachments } from "./attachments";
 import { KIND_ICON, StatusChip, useDocTree, useDocumentActions } from "./document-panel";
+import { personBadgeStyle } from "./people-badges";
 import { useTaskActions } from "./task-item";
 import { Button, Input, Select } from "./ui";
 
@@ -94,6 +100,8 @@ const FOLDER_MIME = "application/x-tp-folder";
 const go = (id?: string) => {
   window.location.hash = routeHash({ view: "docs", id });
 };
+type Row = Record<string, string | number | null>;
+
 const hasFiles = (e: DragEvent) => [...e.dataTransfer.types].includes("Files");
 
 export function DocumentsView({ id }: { id?: string }) {
@@ -141,6 +149,7 @@ function DocumentsScreen({ id, workspaceId, docs, picker }: { id?: string; works
   const api = useAttachments();
   const { canEdit, moveDocs, addVersions } = useDocumentActions(docs, workspaceId);
   const tree = useDocTree(workspaceId, docs);
+  const authorOf = useAuthors(workspaceId);
   const smart = isSmart(id) ? id : null;
   const node = id && !smart ? findNode(tree, id) : null;
   const [query, setQuery] = useState("");
@@ -444,6 +453,7 @@ function DocumentsScreen({ id, workspaceId, docs, picker }: { id?: string; works
                       doc={d}
                       versions={docs.versions}
                       selected={d.id === openDocumentId}
+                      author={authorOf(d.createdBy)}
                       folder={smart || query.trim() ? (findNode(tree, d.folderId)?.name ?? "") : null}
                       draggable={canEdit(d.listId)}
                       onOpen={() => openDocument(d.id)}
@@ -575,10 +585,40 @@ function FolderTitle({ node }: { node: FolderNode }) {
   );
 }
 
+/**
+ * Autor dokumentu (`created_by` = konto) jako osoba ze znaczkiem — core `accountPerson`: współpracownicy,
+ * powiązania kont w przestrzeni, a w udostępnionej przestrzeni też jej członkowie (online).
+ */
+function useAuthors(workspaceId: string): (accountId: string | null) => AccountPerson {
+  const { store, data, userId, email } = useAppEnv();
+  const profile = useLocalQuery<Row>(store, "select display_name from profiles where id = ?", [userId], ["profiles"]);
+  const linked = useLocalQuery<Row>(store, "select collaborator_id, user_id from scope_collaborators where scope_id = ? and user_id is not null", [workspaceId], ["scope_collaborators"]);
+  const shared = (data.workspaces.find((w) => w.id === workspaceId)?.members ?? 1) > 1;
+  const members = useWorkspaceMembers(workspaceId, shared);
+  const displayName = (profile.rows[0]?.display_name as string | null | undefined) ?? null;
+  return useMemo(() => {
+    const ctx = {
+      self: { userId, email, displayName },
+      collaborators: data.collaborators,
+      linked: linked.rows.map((r) => ({ collaboratorId: String(r.collaborator_id), userId: r.user_id as string | null })),
+      members,
+    };
+    return (accountId: string | null) => accountPerson(accountId, ctx);
+  }, [userId, email, displayName, data.collaborators, linked.rows, members]);
+}
+
+/** „1 gru” / „1 gru 2025” w strefie użytkownika; podpowiedź z godziną. */
+function addedLabel(createdAt: string | null, today: string, timeZone?: string): { text: string; title: string } {
+  if (!createdAt) return { text: "teraz", title: "Dodano przed chwilą — jeszcze nie wysłane" };
+  const local = localDateTimeAt(createdAt, timeZone);
+  return { text: columnDate(local.slice(0, 10), today), title: `Dodano ${columnDate(local.slice(0, 10), today)}, ${local.slice(11, 16).replace(/^0/, "")}` };
+}
+
 function DocRow({
   doc,
   versions,
   selected,
+  author,
   folder,
   draggable,
   onOpen,
@@ -587,11 +627,14 @@ function DocRow({
   doc: DocItem;
   versions: readonly DocVersion[];
   selected: boolean;
+  author: AccountPerson;
   folder: string | null;
   draggable: boolean;
   onOpen: () => void;
   onDropFiles: (files: File[]) => void;
 }) {
+  const { today, timeZone } = useAppEnv();
+  const added = addedLabel(doc.createdAt, today, timeZone);
   const [over, setOver] = useState(false);
   const count = documentVersions(versions, doc.id).length;
   const { pending } = useAttachments();
@@ -622,12 +665,26 @@ function DocRow({
       onClick={onOpen}
     >
       <span aria-hidden>{KIND_ICON[doc.kind]}</span>
-      <button type="button" className="min-w-0 flex-1 truncate text-left" onClick={onOpen}>
-        {doc.title}
-        {doc.number ? <span className="ml-2 text-xs text-[var(--muted)]">{doc.number}</span> : null}
-        {folder ? <span className="ml-2 text-xs text-[var(--muted)]">· {folder}</span> : null}
-      </button>
+      <span className="flex min-w-0 flex-1 items-center gap-1.5">
+        <button type="button" className="min-w-0 truncate text-left" onClick={onOpen}>
+          {doc.title}
+          {doc.number ? <span className="ml-2 text-xs text-[var(--muted)]">{doc.number}</span> : null}
+          {folder ? <span className="ml-2 text-xs text-[var(--muted)]">· {folder}</span> : null}
+        </button>
+        <span
+          title={`Autor: ${author.name}${author.me ? " (Ty)" : ""}`}
+          style={personBadgeStyle(author, true)}
+          className="inline-flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-sky-100 px-1 text-[10px] font-semibold text-sky-900 dark:bg-sky-900/60 dark:text-sky-100"
+          data-testid="document-author"
+        >
+          {author.badge}
+          <span className="sr-only">Autor: {author.name}</span>
+        </span>
+      </span>
       {waiting ? <span className="text-xs text-[var(--muted)]">⏳ {waiting}</span> : null}
+      <span className="w-20 shrink-0 text-right text-xs text-[var(--muted)] tabular-nums" title={added.title} data-testid="document-added">
+        {added.text}
+      </span>
       {count ? <span className="text-xs text-[var(--muted)]">v{count}</span> : null}
       <StatusChip status={doc.status} />
     </li>

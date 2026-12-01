@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  accountPerson,
   addParticipantByNameOps,
   addParticipantOps,
   assigneeChoices,
@@ -424,5 +425,27 @@ describe('„Ja” jako odpowiedzialny', () => {
     expect(assignSelfOps([shared], self, TASK, ['shared'])).toMatchObject({ ok: true, created: null, collaboratorId: 'shared' });
     expect(assignSelfOps([shared], self, TASK)).toMatchObject({ ok: true, created: 'Jan' });
     expect(selfCollaborator([shared, jan({ id: 'me', email: self.email })], self, ['shared'])?.id).toBe('me');
+  });
+});
+
+describe('autor (konto → osoba)', () => {
+  const self = { userId: USER, email: 'ja@example.com', displayName: 'Jan Kowal' };
+  const OTHER = '00000000-0000-4000-8000-000000000002';
+  const mine: Collaborator = { id: 'mine', name: 'Jan K.', email: 'ja@example.com', acronym: 'JK', color: '#2563EB' };
+  const ola: Collaborator = { id: 'ola', name: 'Ola Lis', email: 'ola@example.com' };
+  const copy: Collaborator = { id: 'copy', name: 'Aleksandra', email: null, shared: true };
+
+  it('własne konto: własny wpis, bez niego nazwa z profilu; brak autora = ja', () => {
+    expect(accountPerson(USER, { self, collaborators: [mine] })).toEqual({ name: 'Jan K.', badge: 'JK', color: '#2563EB', me: true });
+    expect(accountPerson(null, { self, collaborators: [] })).toEqual({ name: 'Jan Kowal', badge: 'JK', color: null, me: true });
+  });
+
+  it('inne konto: wpis z e-mailem członka, połączony w przestrzeni, nazwa z e-maila, nieznane', () => {
+    const members = [{ userId: OTHER, email: 'ola@example.com' }];
+    expect(accountPerson(OTHER, { self, collaborators: [ola], members })).toMatchObject({ name: 'Ola Lis', badge: 'OL', me: false });
+    expect(accountPerson(OTHER, { self, collaborators: [copy], linked: [{ collaboratorId: 'copy', userId: OTHER }] })).toMatchObject({ name: 'Aleksandra', badge: 'A' });
+    expect(accountPerson(OTHER, { self, collaborators: [ola], linked: [{ collaboratorId: 'ola', userId: OTHER }] })).toMatchObject({ name: 'Ola Lis' });
+    expect(accountPerson(OTHER, { self, collaborators: [], members: [{ userId: OTHER, email: 'piotr.nowak@example.com' }] })).toEqual({ name: 'Piotr Nowak', badge: 'PN', color: null, me: false });
+    expect(accountPerson(OTHER, { self, collaborators: [mine] })).toEqual({ name: 'Inna osoba', badge: '?', color: null, me: false });
   });
 });

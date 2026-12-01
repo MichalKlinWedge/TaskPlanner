@@ -525,6 +525,47 @@ export function initials(name: string): string {
     .join('');
 }
 
+/** Osoba stojąca za kontem (np. autor dokumentu) do znaczka przy nazwie. */
+export interface AccountPerson {
+  name: string;
+  badge: string;
+  /** Kolor znaczka (`collaborators.color`); `null` = domyślny. */
+  color: string | null;
+  /** Własne konto (albo brak autora — wiersz jeszcze niezsynchronizowany). */
+  me: boolean;
+}
+
+/**
+ * Konto → osoba: własny wpis współpracownika z e-mailem konta, wpis połączony z kontem w przestrzeni
+ * (`linked` = `scope_collaborators.user_id`), dla innych kont też własny wpis z e-mailem członka
+ * przestrzeni (`members`, tylko online), a bez wpisu — nazwa z e-maila członka. Nic nie wiadomo —
+ * „Inna osoba” ze znaczkiem „?”.
+ */
+export function accountPerson(
+  accountId: string | null | undefined,
+  ctx: {
+    self: SelfAccount;
+    collaborators: readonly Collaborator[];
+    linked?: readonly { collaboratorId: string; userId: string | null }[];
+    members?: readonly { userId: string; email: string }[];
+  },
+): AccountPerson {
+  const linkedTo = (user: string) => (ctx.linked ?? []).filter((l) => l.userId === user).map((l) => l.collaboratorId);
+  const from = (c: Collaborator, me: boolean): AccountPerson => ({ name: c.name, badge: collaboratorBadge(c), color: c.color ?? null, me });
+  if (!accountId || accountId === ctx.self.userId) {
+    const own = selfCollaborator(ctx.collaborators, ctx.self, linkedTo(ctx.self.userId));
+    if (own) return from(own, true);
+    const name = selfName(ctx.collaborators, ctx.self);
+    return { name, badge: initials(name) || '?', color: null, me: true };
+  }
+  const email = ctx.members?.find((m) => m.userId === accountId)?.email ?? null;
+  const linked = linkedTo(accountId);
+  const person = selfCollaborator(ctx.collaborators, { email }, linked) ?? ctx.collaborators.find((c) => linked.includes(c.id));
+  if (person) return from(person, false);
+  const name = email ? nameFromEmail(email) || email : 'Inna osoba';
+  return { name, badge: email ? initials(name) || '?' : '?', color: null, me: false };
+}
+
 // ── Osoby z udostępnionych przestrzeni ───────────────────────────────────────────────────────
 
 /** Członkowie i zaproszenia jednej przestrzeni (`workspace_sharing`). */
