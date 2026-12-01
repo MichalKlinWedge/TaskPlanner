@@ -10,10 +10,13 @@
  */
 import {
   attachmentPath,
+  attachmentToDocumentOps,
   attachmentView,
   descriptionAttachmentIds,
+  documentFilePath,
   fileAttachmentPatch,
   fileProblem,
+  fileVersionPatch,
   formatBytes,
   linkAttachmentOp,
   linkPreviewOps,
@@ -41,6 +44,8 @@ interface AttachmentsApi {
   pending: PendingFile[];
   /** Pliki do kolejki; wynik = nowe załączniki (id, nazwa, typ) w kolejności `files`. */
   addFiles: (taskId: string, files: readonly File[]) => Promise<{ id: string; name: string; mime: string }[]>;
+  /** Pliki jako nowe wersje dokumentu (M23): wiersz `document_versions` po wysyłce; `id` = id wersji. */
+  addDocumentFiles: (documentId: string, files: readonly { file: Blob; name: string; sha256: string | null }[]) => Promise<{ id: string; name: string }[]>;
   retry: (id: string) => void;
   discard: (id: string) => void;
   /** Adres do wyświetlenia: plik w kolejce (z IndexedDB) albo pobrany z Storage (pamięć podręczna). */
@@ -143,7 +148,10 @@ export function AttachmentsProvider({ store, userId, children }: { store: TabSto
     const created = createFileQueue({
       store: files,
       upload: supabaseUploader(supabaseBrowser()),
-      commit: (f) => store.mutate("attachments", f.id, fileAttachmentPatch({ taskId: f.taskId, storagePath: f.storagePath, name: f.name, mime: f.mime, size: f.size })),
+      commit: (f) =>
+        f.documentId
+          ? store.mutate("document_versions", f.id, fileVersionPatch({ documentId: f.documentId, storagePath: f.storagePath, name: f.name, mime: f.mime, size: f.size, sha256: f.sha256, uploadedAt: f.createdAt }))
+          : store.mutate("attachments", f.id, fileAttachmentPatch({ taskId: f.taskId, storagePath: f.storagePath, name: f.name, mime: f.mime, size: f.size })),
       onChange: () => refresh(),
       // Jedna karta wysyła naraz (pliki są wspólne dla kart w IndexedDB).
       exclusive: (work) => (typeof navigator !== "undefined" && navigator.locks ? navigator.locks.request(`tp-files-${userId}`, work) : work()),
@@ -182,6 +190,16 @@ export function AttachmentsProvider({ store, userId, children }: { store: TabSto
         const entry = { id: uuidv7(), name: file.name, mime: file.type || "application/octet-stream" };
         await queue.enqueue({ ...entry, taskId, storagePath: attachmentPath(userId, taskId, entry.id, file.name), size: file.size }, file);
         added.push(entry);
+      }
+      void flush();
+      return added;
+    },
+    addDocumentFiles: async (documentId, files) => {
+      const added: { id: string; name: string }[] = [];
+      for (const { file, name, sha256 } of files) {
+        const id = uuidv7();
+        await queue.enqueue({ id, name, mime: file.type || "application/octet-stream", taskId: "", documentId, sha256, storagePath: documentFilePath(userId, documentId, id, name), size: file.size }, file);
+        added.push({ id, name });
       }
       void flush();
       return added;
@@ -238,6 +256,13 @@ export function AttachmentsField({ task, readOnly = false }: { task: ViewTask; r
     void run([op], { text: "Dodano link", undo: [{ table: "attachments", id: op.id, patch: { deleted_at: new Date().toISOString() } }] });
     setUrl("");
     setLinking(false);
+  };
+  // Plik załącznika → dokument w folderze projektu (ta sama ścieżka w Storage, bez kopii).
+  const project = data.lists.find((l) => l.id === task.listId && l.kind !== "inbox");
+  const moveToDocs = (a: Attachment) => {
+    if (!project) return;
+    const moved = attachmentToDocumentOps(a, project);
+    void run(moved.ops, { text: `„${a.name}” w dokumentach projektu „${project.name}”`, undo: moved.undo });
   };
   const remove = (a: Attachment) => {
     void run([{ table: "attachments", id: a.id, patch: { deleted_at: new Date().toISOString() } }], { text: `Usunięto „${a.name}”`, undo: [{ table: "attachments", id: a.id, patch: { deleted_at: null } }] });
@@ -329,7 +354,7 @@ export function AttachmentsField({ task, readOnly = false }: { task: ViewTask; r
       {files.length || waiting.length ? (
         <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3" aria-label="Pliki">
           {files.map((a) => (
-            <FileTile key={a.id} item={a} onOpen={() => setShown(a)} onRemove={readOnly ? undefined : () => remove(a)} />
+            <FileTile key={a.id} item={a} onOpen={() => setShown(a)} onRemove={readOnly ? undefined : () => remove(a)} onMove={readOnly || !project ? undefined : () => moveToDocs(a)} />
           ))}
           {waiting.map((p) => (
             <PendingTile key={p.id} file={p} onOpen={() => setShown({ id: p.id, storagePath: null, name: p.name, mime: p.mime })} />
@@ -459,7 +484,7 @@ function Thumb({ item }: { item: { id: string; storagePath: string | null; mime:
   return <span className="flex h-20 items-center justify-center text-3xl" aria-hidden>{attachmentView(item.mime) === "pdf" ? "📄" : image ? "🖼" : "📦"}</span>;
 }
 
-function FileTile({ item, onOpen, onRemove }: { item: Attachment; onOpen: () => void; onRemove?: () => void }) {
+function FileTile({ item, onOpen, onRemove, onMove }: { item: Attachment; onOpen: () => void; onRemove?: () => void; onMove?: () => void }) {
   return (
     <li className="group relative rounded-md border border-[var(--line)] p-1.5 text-xs" data-attachment-id={item.id}>
       <button type="button" className="block w-full text-left" onClick={onOpen} title={`Otwórz „${item.name}”`}>
@@ -467,6 +492,11 @@ function FileTile({ item, onOpen, onRemove }: { item: Attachment; onOpen: () => 
         <span className="mt-1 block truncate">{item.name}</span>
         <span className="block text-[var(--muted)]">{item.size !== null ? formatBytes(item.size) : ""}</span>
       </button>
+      {onMove ? (
+        <button type="button" className="mt-0.5 text-left text-[var(--accent)] hover:underline" onClick={onMove} title="Plik staje się dokumentem w folderze projektu (z wersjami i statusem); znika z załączników">
+          → do dokumentów projektu
+        </button>
+      ) : null}
       {onRemove ? (
         <button type="button" aria-label={`Usuń „${item.name}”`} className="absolute top-1 right-1 rounded bg-[var(--surface)] px-1 opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100 focus:opacity-100 hover:text-[var(--danger)]" onClick={onRemove}>
           ✕
@@ -503,7 +533,7 @@ function PendingTile({ file, onOpen }: { file: PendingFile; onOpen: () => void }
   );
 }
 
-function PreviewDialog({ item, onClose }: { item: Shown; onClose: () => void }) {
+export function PreviewDialog({ item, onClose }: { item: Shown; onClose: () => void }) {
   const api = useAttachments();
   const [state, setState] = useState<{ url?: string; error?: string }>({});
   const view = attachmentView(item.mime);

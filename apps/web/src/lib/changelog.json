@@ -1,4 +1,5 @@
 [
+  {"version":"0.50.0.0","kind":"y","date":"2026-12-01","title":"Dokumenty projektu: foldery przestrzeni i projektów, dokumenty z wersjami i statusem, widok „Dokumenty” i przeniesienie załącznika do dokumentów"},
   {"version":"0.49.25.0","kind":"w","date":"2026-12-01","title":"Zadanie: osoby, które dołączyły do przestrzeni, podpowiadają się w polach „Odpowiedzialny” i „+ osoba” — wybór sam dodaje je do współpracowników"},
   {"version":"0.49.24.0","kind":"w","date":"2026-12-01","title":"Ustawienia → Zaproszenia: „Pobierz link udostępnienia” i „Wyślij ponownie” przy zaproszonych adresach"},
   {"version":"0.49.23.0","kind":"w","date":"2026-12-01","title":"Zadanie: „⧉ Powiel” tworzy kopię zadania z podzadaniami — bez terminów, godziny i komentarzy, czas zostaje (web i telefon)"},

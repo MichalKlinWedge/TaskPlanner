@@ -32,6 +32,7 @@ import { DailyReview, ReviewNudge, WeeklyReview } from "./review";
 import { filterCount, SavedFilterView, SaveFilter, TagView } from "./filter-views";
 import { AttachmentsProvider } from "./attachments";
 import { CollaboratorsView } from "./collaborators";
+import { DocumentsView } from "./documents";
 import { HabitDetail, HabitNotificationActions, HabitsView } from "./habits";
 import { HomeView } from "./home";
 import { DeliveryLogScreen } from "./plugins-card";
@@ -480,6 +481,8 @@ export function Shell({
       <TrashView data={data} store={store} today={today} />
     ) : route.view === "people" ? (
       <CollaboratorsView />
+    ) : route.view === "docs" ? (
+      <DocumentsView id={route.id} />
     ) : list ? (
       <ListView key={list.id} data={viewData} ctx={ctx} list={list} store={store} toolbar={toolbar} />
     ) : tag ? (
@@ -526,6 +529,7 @@ export function Shell({
     { route: { view: "calendar" }, icon: "🗓", label: "Kalendarz" },
     { route: { view: "timeline" }, icon: "📊", label: "Oś czasu" },
     { route: { view: "habits" }, icon: "🌱", label: "Cykliczne", count: counts.habits || undefined },
+    { route: { view: "docs" }, icon: "📄", label: "Dokumenty" },
     ...(settings.focus.enabled ? [{ route: { view: "focus" } as Route, icon: "🎯", label: "Skupienie" }] : []),
   ];
   // Linia oddziela widoki zadań od widoków planowania (od „Tablicy”).
@@ -726,7 +730,8 @@ export function Shell({
   );
 }
 
-const sameRoute = (a: Route, b: Route) => routeHash(a) === routeHash(b);
+// „Dokumenty” w pasku bocznym świecą się w każdym folderze.
+const sameRoute = (a: Route, b: Route) => routeHash(a) === routeHash(b) || (a.view === "docs" && b.view === "docs");
 
 const COLLAPSED_KEY = "tp-sidebar-collapsed";
 

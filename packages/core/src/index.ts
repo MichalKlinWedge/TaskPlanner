@@ -19,6 +19,7 @@ export * from './commands.ts';
 export * from './dates.ts';
 export * from './day-planner.ts';
 export * from './dependencies.ts';
+export * from './documents.ts';
 export * from './errors.ts';
 export * from './focus.ts';
 export * from './format.ts';

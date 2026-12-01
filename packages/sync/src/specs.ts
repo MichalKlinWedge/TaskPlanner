@@ -10,7 +10,7 @@ export const SYNCED_TABLES = [
   'workspaces', 'lists', 'tasks', 'tags', 'task_tags', 'task_completions', 'profiles', 'devices',
   'reminders', 'task_dependencies', 'time_entries', 'attachments', 'saved_filters', 'review_sessions',
   'collaborators', 'task_participants', 'task_comments', 'plugin_rules', 'plugin_requests', 'project_templates',
-  'notifications',
+  'notifications', 'doc_folders', 'documents', 'document_versions',
 ] as const;
 export type SyncedTable = (typeof SYNCED_TABLES)[number];
 
@@ -155,6 +155,36 @@ export const TABLES: { [T in SyncedTable]: TableSpec<T> } = {
     scope: 'personal',
     client: ['read_at'],
   },
+  /**
+   * Dokumenty projektu (M23): foldery przestrzeni (folder główny projektu = `root_list_id`), dokumenty i tylko
+   * dopisywane wersje. `list_id` wylicza serwer z przodków (dostęp gości jak dla list) — klient go nie wysyła.
+   */
+  doc_folders: {
+    columns: columns<'doc_folders'>()(['scope_id', 'parent_id', 'root_list_id', 'list_id', 'name', 'sort_key']),
+    json: [],
+    scope: 'writable',
+    client: ['scope_id', 'parent_id', 'root_list_id', 'name', 'sort_key'],
+  },
+  documents: {
+    columns: columns<'documents'>()([
+      'folder_id', 'list_id', 'kind', 'title', 'number', 'status', 'owner_id', 'due_date', 'valid_until', 'description_md',
+      'relations', 'email', 'excerpt', 'current_version_id', 'sort_key',
+    ]),
+    json: ['relations', 'email'],
+    scope: 'derived',
+    client: [
+      'folder_id', 'kind', 'title', 'number', 'status', 'owner_id', 'due_date', 'valid_until', 'description_md', 'relations',
+      'email', 'excerpt', 'current_version_id', 'sort_key',
+    ],
+  },
+  document_versions: {
+    columns: columns<'document_versions'>()([
+      'document_id', 'list_id', 'storage_path', 'url', 'preview', 'name', 'mime', 'size_bytes', 'sha256', 'note', 'uploaded_at',
+    ]),
+    json: ['preview'],
+    scope: 'derived',
+    client: ['document_id', 'storage_path', 'url', 'preview', 'name', 'mime', 'size_bytes', 'sha256', 'note', 'uploaded_at'],
+  },
 };
 
 // ── Tylko do odczytu (integracje, `pulled_readonly_tables()`) ─────────────────────────────────
@@ -243,6 +273,9 @@ export function localSchema(): string[] {
   for (const table of ['reminders', 'attachments', 'time_entries', 'task_tags', 'task_completions', 'task_participants', 'task_comments'] as const) {
     statements.push(`create index if not exists ${table}_task on ${table} (task_id)`);
   }
+  statements.push('create index if not exists doc_folders_parent on doc_folders (parent_id)');
+  statements.push('create index if not exists documents_folder on documents (folder_id)');
+  statements.push('create index if not exists document_versions_document on document_versions (document_id)');
   statements.push('create index if not exists task_dependencies_predecessor on task_dependencies (predecessor_id)');
   statements.push('create index if not exists task_dependencies_successor on task_dependencies (successor_id)');
   for (const table of READONLY_TABLES) {

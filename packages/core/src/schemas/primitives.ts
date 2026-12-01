@@ -28,6 +28,14 @@ export type ListKind = z.infer<typeof ListKind>;
 export const GuestAccess = z.enum(['hidden', 'view', 'edit']);
 export type GuestAccess = z.infer<typeof GuestAccess>;
 
+/** Dokumenty projektu (M23): rodzaj, status (cykl „Wymagany” → „Gotowy”), relacja między dokumentami. */
+export const DocumentKind = z.enum(['file', 'link', 'email', 'note']);
+export type DocumentKind = z.infer<typeof DocumentKind>;
+export const DocumentStatus = z.enum(['required', 'draft', 'review', 'ready', 'obsolete']);
+export type DocumentStatus = z.infer<typeof DocumentStatus>;
+export const DocumentRelationKind = z.enum(['reply_to', 'supersedes', 'derived_from', 'attachment_of']);
+export type DocumentRelationKind = z.infer<typeof DocumentRelationKind>;
+
 export const ProjectStatus = z.enum(['active', 'on_hold', 'done']);
 export type ProjectStatus = z.infer<typeof ProjectStatus>;
 

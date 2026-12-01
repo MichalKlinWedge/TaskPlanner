@@ -27,6 +27,8 @@ export type Route =
   | { view: "manage" }
   | { view: "trash" }
   | { view: "people" }
+  /** Dokumenty projektu (M23): `id` = folder albo folder inteligentny (`missing`, `review`, `expiring`, `workspace`). */
+  | { view: "docs"; id?: string }
   | { view: "settings"; id?: string }
   | { view: "deliveries" }
   | { view: "notifications" }
@@ -62,6 +64,7 @@ export function parseRoute(hash: string): Route {
       return id ? { view, id } : DEFAULT_ROUTE;
     case "focus":
     case "settings":
+    case "docs":
       return id ? { view, id } : { view };
     case "review":
       return { view, id: id === "weekly" ? "weekly" : "daily" };

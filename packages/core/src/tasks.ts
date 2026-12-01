@@ -120,7 +120,7 @@ export interface TaskOp {
   table:
     | 'tasks' | 'task_completions' | 'tags' | 'task_tags' | 'reminders' | 'saved_filters' | 'task_dependencies' | 'lists' | 'time_entries' | 'profiles'
     | 'review_sessions' | 'attachments' | 'collaborators' | 'task_participants' | 'task_comments' | 'workspaces' | 'plugin_rules' | 'plugin_requests'
-    | 'project_templates';
+    | 'project_templates' | 'doc_folders' | 'documents' | 'document_versions';
   id: string;
   patch: Record<string, unknown>;
 }

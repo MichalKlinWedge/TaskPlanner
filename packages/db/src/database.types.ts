@@ -295,6 +295,90 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"doc_folders": {
+                  Row: {
+                    "created_at": string,"created_by": string | null,"deleted_at": string | null,"field_clock": NonNullable<Json>,"id": string,"list_id": string | null,"name": string | null,"parent_id": string | null,"root_list_id": string | null,"row_version": number,"scope_id": string,"sort_key": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by"?: string | null,"deleted_at"?: string | null,"field_clock"?: NonNullable<Json>,"id": string,"list_id"?: string | null,"name"?: string | null,"parent_id"?: string | null,"root_list_id"?: string | null,"row_version"?: number,"scope_id": string,"sort_key": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string | null,"deleted_at"?: string | null,"field_clock"?: NonNullable<Json>,"id"?: string,"list_id"?: string | null,"name"?: string | null,"parent_id"?: string | null,"root_list_id"?: string | null,"row_version"?: number,"scope_id"?: string,"sort_key"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "doc_folders_parent_id_fkey"
+      columns: ["parent_id"]
+isOneToOne: false
+      referencedRelation: "doc_folders"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "doc_folders_root_list_id_fkey"
+      columns: ["root_list_id"]
+isOneToOne: false
+      referencedRelation: "lists"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "doc_folders_scope_id_fkey"
+      columns: ["scope_id"]
+isOneToOne: false
+      referencedRelation: "sync_scopes"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"document_versions": {
+                  Row: {
+                    "created_at": string,"created_by": string | null,"deleted_at": string | null,"document_id": string,"field_clock": NonNullable<Json>,"id": string,"list_id": string | null,"mime": string | null,"name": string,"note": string | null,"preview": Json | null,"row_version": number,"scope_id": string,"sha256": string | null,"size_bytes": number | null,"storage_path": string | null,"updated_at": string,"uploaded_at": string,"url": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by"?: string | null,"deleted_at"?: string | null,"document_id": string,"field_clock"?: NonNullable<Json>,"id": string,"list_id"?: string | null,"mime"?: string | null,"name": string,"note"?: string | null,"preview"?: Json | null,"row_version"?: number,"scope_id": string,"sha256"?: string | null,"size_bytes"?: number | null,"storage_path"?: string | null,"updated_at"?: string,"uploaded_at": string,"url"?: string | null
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string | null,"deleted_at"?: string | null,"document_id"?: string,"field_clock"?: NonNullable<Json>,"id"?: string,"list_id"?: string | null,"mime"?: string | null,"name"?: string,"note"?: string | null,"preview"?: Json | null,"row_version"?: number,"scope_id"?: string,"sha256"?: string | null,"size_bytes"?: number | null,"storage_path"?: string | null,"updated_at"?: string,"uploaded_at"?: string,"url"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "document_versions_document_id_fkey"
+      columns: ["document_id"]
+isOneToOne: false
+      referencedRelation: "documents"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "document_versions_scope_id_fkey"
+      columns: ["scope_id"]
+isOneToOne: false
+      referencedRelation: "sync_scopes"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"documents": {
+                  Row: {
+                    "created_at": string,"created_by": string | null,"current_version_id": string | null,"deleted_at": string | null,"description_md": string | null,"due_date": string | null,"email": Json | null,"excerpt": string | null,"field_clock": NonNullable<Json>,"folder_id": string,"id": string,"kind": string,"list_id": string | null,"number": string | null,"owner_id": string | null,"relations": Json | null,"row_version": number,"scope_id": string,"sort_key": string,"status": string,"title": string,"updated_at": string,"valid_until": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by"?: string | null,"current_version_id"?: string | null,"deleted_at"?: string | null,"description_md"?: string | null,"due_date"?: string | null,"email"?: Json | null,"excerpt"?: string | null,"field_clock"?: NonNullable<Json>,"folder_id": string,"id": string,"kind": string,"list_id"?: string | null,"number"?: string | null,"owner_id"?: string | null,"relations"?: Json | null,"row_version"?: number,"scope_id": string,"sort_key": string,"status": string,"title": string,"updated_at"?: string,"valid_until"?: string | null
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string | null,"current_version_id"?: string | null,"deleted_at"?: string | null,"description_md"?: string | null,"due_date"?: string | null,"email"?: Json | null,"excerpt"?: string | null,"field_clock"?: NonNullable<Json>,"folder_id"?: string,"id"?: string,"kind"?: string,"list_id"?: string | null,"number"?: string | null,"owner_id"?: string | null,"relations"?: Json | null,"row_version"?: number,"scope_id"?: string,"sort_key"?: string,"status"?: string,"title"?: string,"updated_at"?: string,"valid_until"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "documents_folder_id_fkey"
+      columns: ["folder_id"]
+isOneToOne: false
+      referencedRelation: "doc_folders"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "documents_scope_id_fkey"
+      columns: ["scope_id"]
+isOneToOne: false
+      referencedRelation: "sync_scopes"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"inbound_addresses": {
                   Row: {
                     "created_at": string,"list_id": string | null,"senders": (string)[],"time_zone": string,"token": string,"updated_at": string,"user_id": string
@@ -705,6 +789,26 @@ isOneToOne: false
                   Relationships: [
                     {
       foreignKeyName: "scope_collaborators_scope_id_fkey"
+      columns: ["scope_id"]
+isOneToOne: false
+      referencedRelation: "sync_scopes"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"scope_departures": {
+                  Row: {
+                    "departed_at": string,"row_id": string,"row_version": number,"scope_id": string,"tbl": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "departed_at"?: string,"row_id": string,"row_version": number,"scope_id": string,"tbl": string
+                  }
+                  Update: {
+                    "departed_at"?: string,"row_id"?: string,"row_version"?: number,"scope_id"?: string,"tbl"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "scope_departures_scope_id_fkey"
       columns: ["scope_id"]
 isOneToOne: false
       referencedRelation: "sync_scopes"
@@ -1139,10 +1243,16 @@ isOneToOne: false
 "can_read_attachment":
 { Args: { "p_name": string }; Returns: boolean
                            },
+"can_read_document":
+{ Args: { "p_name": string }; Returns: boolean
+                           },
 "can_set_own_reminder":
 { Args: { "p_removing"?: boolean,"p_task": string }; Returns: boolean
                            },
 "can_upload_attachment":
+{ Args: { "p_name": string }; Returns: boolean
+                           },
+"can_upload_document":
 { Args: { "p_name": string }; Returns: boolean
                            },
 "can_use_collaborator":

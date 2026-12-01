@@ -17,9 +17,14 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 export type FileData = Blob | Uint8Array;
 
 export interface PendingFile {
-  /** Id przyszłego wiersza `attachments`. */
+  /** Id przyszłego wiersza `attachments` (albo `document_versions`, gdy jest `documentId`). */
   id: string;
+  /** Zadanie załącznika; przy wersji dokumentu — pusty tekst. */
   taskId: string;
+  /** Wersja dokumentu projektu (M23): plik trafia do `document_versions` tego dokumentu zamiast do `attachments`. */
+  documentId?: string;
+  /** SHA-256 zawartości (wersje dokumentów — wykrywanie duplikatów). */
+  sha256?: string | null;
   storagePath: string;
   name: string;
   mime: string;
@@ -68,7 +73,7 @@ export interface FileQueueOptions {
 }
 
 export interface FileQueue {
-  enqueue(file: Pick<PendingFile, 'id' | 'taskId' | 'storagePath' | 'name' | 'mime' | 'size'>, data: FileData): Promise<void>;
+  enqueue(file: Pick<PendingFile, 'id' | 'taskId' | 'storagePath' | 'name' | 'mime' | 'size' | 'documentId' | 'sha256'>, data: FileData): Promise<void>;
   /** Wysyła należne pliki; zwraca liczbę zatwierdzonych. */
   flush(): Promise<number>;
   list(): Promise<PendingFile[]>;

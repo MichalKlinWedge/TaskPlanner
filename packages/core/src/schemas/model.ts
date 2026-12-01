@@ -17,7 +17,7 @@ import { Recurrence } from '../recurrence.ts';
 import { ProjectTemplateContent } from '../templates.ts';
 import { ReviewStats } from '../review.ts';
 import { CompletedMode, FilterQuery, GroupBy, SortBy, SortDir } from '../views.ts';
-import { GuestAccess, IsoWeekday, ListKind, LocalDate, LocalTime, Priority, ProjectStatus, ReminderKind, SortKey, TaskStatus } from './primitives.ts';
+import { DocumentKind, DocumentRelationKind, DocumentStatus, GuestAccess, IsoWeekday, ListKind, LocalDate, LocalTime, Priority, ProjectStatus, ReminderKind, SortKey, TaskStatus } from './primitives.ts';
 
 // ── Typy pomocnicze ──────────────────────────────────────────────────────────────────────────
 
@@ -490,6 +490,80 @@ export const NotificationRow = z.object({
   read_at: Instant.nullable(),
 });
 
+// ── Dokumenty projektu (M23) ─────────────────────────────────────────────────────────────────
+
+/** Relacje dokumentu do innych dokumentów tej przestrzeni (jedno pole LWW, jak `tasks.derived_from`). */
+export const DocumentRelations = z.array(z.object({ kind: DocumentRelationKind, id: Id })).max(50);
+export type DocumentRelations = z.infer<typeof DocumentRelations>;
+
+/** Nagłówki maila zapisanego jako dokument (`kind = email`, D3); niezmienne po imporcie. */
+export const EmailMeta = z.object({
+  from: z.string().max(500).nullable(),
+  to: z.array(z.string().max(500)).max(200),
+  cc: z.array(z.string().max(500)).max(200),
+  date: Instant.nullable(),
+  subject: z.string().max(1000),
+  messageId: z.string().max(1000).nullable(),
+  inReplyTo: z.string().max(1000).nullable(),
+  references: z.array(z.string().max(1000)).max(200),
+});
+export type EmailMeta = z.infer<typeof EmailMeta>;
+
+/**
+ * Folder dokumentów przestrzeni. Folder główny projektu: `root_list_id` = lista, bez nazwy (wyświetla
+ * się nazwa listy), na najwyższym poziomie. `list_id` wylicza serwer (klient go nie wysyła).
+ */
+export const DocFolderRow = z
+  .object({
+    id: Id,
+    /** Przestrzeń (dla folderu najwyższego poziomu; w pozostałych wylicza się z rodzica / listy). */
+    scope_id: Id,
+    parent_id: Id.nullable(),
+    root_list_id: Id.nullable(),
+    list_id: Id.nullable(),
+    name: name(120).nullable(),
+    sort_key: SortKey,
+  })
+  .refine((f) => f.root_list_id === null || f.parent_id === null, { message: 'Folder główny projektu leży na najwyższym poziomie.', path: ['parent_id'] })
+  .refine((f) => f.root_list_id !== null || f.name !== null, { message: 'Folder wymaga nazwy.', path: ['name'] });
+
+export const DocumentRow = z.object({
+  id: Id,
+  folder_id: Id,
+  list_id: Id.nullable(),
+  kind: DocumentKind,
+  title: name(255),
+  number: name(60).nullable(),
+  status: DocumentStatus,
+  owner_id: Id.nullable(),
+  due_date: LocalDate.nullable(),
+  valid_until: LocalDate.nullable(),
+  description_md: z.string().max(20_000).nullable(),
+  relations: DocumentRelations.nullable(),
+  email: EmailMeta.nullable(),
+  excerpt: z.string().max(2000).nullable(),
+  current_version_id: Id.nullable(),
+  sort_key: SortKey,
+});
+
+/** Wersja dokumentu: plik w Storage albo link; tylko dopisywana (zmienia się `note`, `preview`, `deleted_at`). */
+export const DocumentVersionRow = z
+  .object({
+    id: Id,
+    document_id: Id,
+    list_id: Id.nullable(),
+    storage_path: z.string().min(1).max(1024).nullable(),
+    url: z.url().max(2048).nullable(),
+    preview: AttachmentPreview.nullable(),
+    name: name(255),
+    mime: z.string().max(200).nullable(),
+    size_bytes: z.number().int().min(0).max(MAX_ATTACHMENT_BYTES).nullable(),
+    sha256: z.string().regex(/^[0-9a-f]{64}$/).nullable(),
+    note: z.string().max(2000).nullable(),
+    uploaded_at: Instant,
+  })
+  .refine((v) => (v.storage_path === null) !== (v.url === null), { message: 'Wersja to plik albo link.', path: ['storage_path'] });
+
 /** Schemat wiersza po nazwie tabeli (formularze, walidacja operacji przed `mutate`). */
 export const MODEL = {
   workspaces: WorkspaceRow,
@@ -513,6 +587,9 @@ export const MODEL = {
   plugin_requests: PluginRequestRow,
   project_templates: ProjectTemplateRow,
   notifications: NotificationRow,
+  doc_folders: DocFolderRow,
+  documents: DocumentRow,
+  document_versions: DocumentVersionRow,
 } as const;
 export type ModelTable = keyof typeof MODEL;
 export type ModelRow<T extends ModelTable> = z.infer<(typeof MODEL)[T]>;

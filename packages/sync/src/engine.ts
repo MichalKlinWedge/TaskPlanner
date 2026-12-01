@@ -87,6 +87,8 @@ export class ReadOnlyScopeError extends Error {
 
 /** Tabele z kolumną `task_id` (dzieci zadania) — do czyszczenia danych ukrytych list. */
 const TASK_CHILD_TABLES = SYNCED_TABLES.filter((t) => (TABLES[t].columns as readonly string[]).includes('task_id'));
+/** Tabele dokumentów projektu (M23): `list_id` wylicza serwer z folderu (lokalnie — `deriveScope`). */
+const DOC_TABLES: readonly SyncedTable[] = ['doc_folders', 'documents', 'document_versions'];
 /** Dzieci zadań z zakresem zadania (bez osobistych, np. `notifications`). */
 const TASK_SCOPED_TABLES = TASK_CHILD_TABLES.filter((t) => TABLES[t].scope === 'derived');
 
@@ -273,7 +275,7 @@ export class SyncEngine {
     });
     const changes: ChangeSet = new Map();
     for (const { table, id } of ops) addChange(changes, table, id);
-    if (movedLists) for (const table of ['tasks', 'task_dependencies', ...TASK_SCOPED_TABLES] as const) addChange(changes, table, null);
+    if (movedLists) for (const table of ['tasks', 'task_dependencies', ...TASK_SCOPED_TABLES, ...DOC_TABLES] as const) addChange(changes, table, null);
     this.notify(changes);
     if (this.options.autoSync !== false) this.requestSync();
     return stamps;
@@ -294,6 +296,8 @@ export class SyncEngine {
     await tx.run('update tasks set scope_id = ? where list_id = ?', [scopeId, listId]);
     for (const table of TASK_SCOPED_TABLES) await tx.run(`update ${table} set scope_id = ? where task_id in (${inList})`, [scopeId, listId]);
     await tx.run(`update task_dependencies set scope_id = ? where predecessor_id in (${inList})`, [scopeId, listId]);
+    // Dokumenty projektu (M23) idą razem z folderem głównym listy (`cascade_list_docs` w bazie).
+    for (const table of DOC_TABLES) await tx.run(`update ${table} set scope_id = ? where list_id = ?`, [scopeId, listId]);
   }
 
   /** Zakres wiersza liczony lokalnie jak w triggerach bazy (UI filtruje po przestrzeni przed synchronizacją). */
@@ -312,6 +316,29 @@ export class SyncEngine {
       if (list?.scope_id) row.scope_id = list.scope_id;
     } else if (table === 'task_dependencies') {
       row.scope_id = (await taskScope(row.predecessor_id)) ?? row.scope_id ?? null;
+    } else if (table === 'doc_folders') {
+      // Folder główny → lista, podfolder → rodzic, folder przestrzeni → własny `scope_id` (jak `derive_doc_folder`).
+      if (row.root_list_id) {
+        const list = (await tx.all('select scope_id from lists where id = ?', [row.root_list_id]))[0];
+        row.list_id = row.root_list_id;
+        if (list?.scope_id) row.scope_id = list.scope_id;
+      } else if (row.parent_id) {
+        const parent = (await tx.all('select scope_id, list_id from doc_folders where id = ?', [row.parent_id]))[0];
+        if (parent) {
+          row.scope_id = parent.scope_id ?? row.scope_id ?? null;
+          row.list_id = parent.list_id ?? null;
+        }
+      } else row.list_id = null;
+    } else if (table === 'documents' || table === 'document_versions') {
+      const parent = (
+        await tx.all(table === 'documents' ? 'select scope_id, list_id from doc_folders where id = ?' : 'select scope_id, list_id from documents where id = ?', [
+          (table === 'documents' ? row.folder_id : row.document_id) ?? null,
+        ])
+      )[0];
+      if (parent) {
+        row.scope_id = parent.scope_id ?? row.scope_id ?? null;
+        row.list_id = parent.list_id ?? null;
+      }
     } else if (table === 'time_entries') {
       row.scope_id = row.task_id ? ((await taskScope(row.task_id)) ?? row.scope_id ?? null) : this.userId;
     } else if (rule === 'derived') {
@@ -347,6 +374,7 @@ export class SyncEngine {
       if (table === 'tasks') lists.add(r.list_id);
       else if (table === 'task_dependencies') [r.predecessor_id, r.successor_id].forEach((id) => tasks.add(id));
       else if (TASK_CHILD_TABLES.includes(table)) tasks.add(r.task_id);
+      else if (DOC_TABLES.includes(table)) lists.add(r.list_id);
     }
     const taskIds = [...tasks].filter((id): id is string => typeof id === 'string');
     if (taskIds.length) {
@@ -393,7 +421,10 @@ export class SyncEngine {
       await drop('task_dependencies', 'predecessor_id in (?) or successor_id in (?)', allTasks, 2);
       await drop('tasks', 'id in (?)', allTasks);
     }
-    if (lists.length) await drop('lists', 'id in (?)', lists);
+    if (lists.length) {
+      for (const table of [...DOC_TABLES].reverse()) await drop(table, 'list_id in (?)', lists);
+      await drop('lists', 'id in (?)', lists);
+    }
   }
 
   private upsert(tx: LocalDb, table: SyncedTable, row: SqlRow) {

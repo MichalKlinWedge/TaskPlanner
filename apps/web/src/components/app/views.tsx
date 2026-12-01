@@ -76,12 +76,14 @@ import {
   type ViewTask,
   READONLY_LIST_NOTE,
   listShareBadge,
+  projectFolderId,
   type ListShareBadge,
 } from "@taskplanner/core";
 import type { TabStore } from "@taskplanner/sync";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { listEditable, useLocalMinute, type AppData, type List } from "@/lib/app-data";
+import { routeHash } from "@/lib/route";
 import { updateListPrefs, updateSettings } from "@/lib/json-update";
 import { setLocalListPrefs } from "@/lib/local-list-prefs";
 import { useListWidths } from "@/lib/list-widths";
@@ -1033,6 +1035,11 @@ export function ListView({ data, ctx, list, store, toolbar }: { data: AppData; c
           />
         ) : null}
         {list.kind === "project" ? <SaveTemplateButton listId={list.id} listName={list.name} /> : null}
+        {list.kind !== "inbox" ? (
+          <a href={routeHash({ view: "docs", id: projectFolderId(list.id) })} className="inline-flex items-center gap-1.5 rounded-md border border-[var(--line)] px-2.5 py-1 text-xs hover:bg-black/5 dark:hover:bg-white/10" data-testid="list-documents">
+            📄 Dokumenty
+          </a>
+        ) : null}
         <TaskExportButton
           title={list.name}
           data={data}

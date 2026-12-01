@@ -7,7 +7,7 @@ import type { BackupTable } from './backup.ts';
 import type { UnplacedReason } from './day-planner.ts';
 import type { FocusPhase } from './focus.ts';
 import type { PluginEvent } from './plugins/events.ts';
-import type { IsoWeekday, ListKind, Priority, ProjectStatus, ReminderKind, TaskStatus } from './schemas/primitives.ts';
+import type { DocumentKind, DocumentStatus, IsoWeekday, ListKind, Priority, ProjectStatus, ReminderKind, TaskStatus } from './schemas/primitives.ts';
 
 export const PRIORITY: Record<Priority, { label: string; short: string; color: string }> = {
   1: { label: 'Krytyczny', short: '!1', color: '#dc2626' },
@@ -31,6 +31,30 @@ export const TASK_STATUS_HINT: Record<TaskStatus, string> = {
   waiting: 'Zablokowane przez kogoś lub coś z zewnątrz (odpowiedź, dostawa, decyzja). Nadal otwarte; przegląd tygodnia pokazuje czekające dłużej niż 7 dni.',
   done: 'Ukończone (to samo co odhaczenie; w serii przesuwa termin na następne wystąpienie). Na tablicy — z ostatnich 7 dni.',
   cancelled: 'Zamknięte bez wykonania — znika z widoków i nie liczy się do ukończonych.',
+};
+
+/** Dokumenty projektu (M23): status — od zaślepki „Wymagany” do „Gotowy”. */
+export const DOCUMENT_STATUS: Record<DocumentStatus, string> = {
+  required: 'Wymagany',
+  draft: 'W przygotowaniu',
+  review: 'Do akceptacji',
+  ready: 'Gotowy',
+  obsolete: 'Nieaktualny',
+};
+
+export const DOCUMENT_STATUS_HINT: Record<DocumentStatus, string> = {
+  required: 'Dokument jest potrzebny, ale jeszcze go nie ma (zaślepka bez pliku).',
+  draft: 'Dokument powstaje albo czeka na kolejną wersję.',
+  review: 'Wersja czeka na sprawdzenie albo akceptację.',
+  ready: 'Podpisany, otrzymany albo zatwierdzony. Nowa wersja wymaga ponownego otwarcia.',
+  obsolete: 'Zastąpiony albo nieobowiązujący — zostaje w historii.',
+};
+
+export const DOCUMENT_KIND: Record<DocumentKind, string> = {
+  file: 'Plik',
+  link: 'Link',
+  email: 'E-mail',
+  note: 'Notatka',
 };
 
 export const LIST_KIND: Record<ListKind, string> = {
