@@ -235,9 +235,10 @@ describe('foldery inteligentne i wyszukiwanie', () => {
     doc('e', 'x', { title: 'Stara polisa', validUntil: '2026-01-01', status: 'obsolete' }),
   ];
 
-  it('brakujące, do akceptacji, wygasające w 30 dni, poza projektami', () => {
+  it('brakujące, w przygotowaniu, do akceptacji, wygasające w 30 dni, poza projektami', () => {
     const today = '2026-12-01';
     expect(smartFolderDocs('missing', list, today).map((d) => d.id)).toEqual(['b']);
+    expect(smartFolderDocs('draft', list, today).map((d) => d.id)).toEqual(['d']);
     expect(smartFolderDocs('review', list, today).map((d) => d.id)).toEqual(['c']);
     expect(smartFolderDocs('expiring', list, today).map((d) => d.id)).toEqual(['a']);
     expect(smartFolderDocs('workspace', list, today).map((d) => d.id)).toEqual(['a', 'd', 'e']);

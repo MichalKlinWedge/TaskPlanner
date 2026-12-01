@@ -61,6 +61,12 @@ const SMART: { id: SmartFolder; icon: string; label: string; hint: string }[] = 
     hint: "Dokumenty w statusie „Wymagany” — potrzebne, a jeszcze ich nie ma.",
   },
   {
+    id: "draft",
+    icon: "✏️",
+    label: "W przygotowaniu",
+    hint: "Dokumenty w statusie „W przygotowaniu” — jeszcze w pracy.",
+  },
+  {
     id: "review",
     icon: "👀",
     label: "Do akceptacji",

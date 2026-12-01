@@ -1,4 +1,5 @@
 [
+  {"version":"0.52.1.1","kind":"z","date":"2026-12-01","title":"Dokumenty: nowy folder „W przygotowaniu” zbiera dokumenty w tym statusie"},
   {"version":"0.52.1.0","kind":"w","date":"2026-12-01","title":"Dokumenty: panel dokumentu otwiera się jak panel zadania (po prawej, zwijane sekcje, szerokość, pełny widok, Esc) i ma sekcję „Powiązane zadania” z przejściem do zadania"},
   {"version":"0.52.0.0","kind":"y","date":"2026-12-01","title":"Dokumenty projektu: import maili .eml (wątek, załączniki jako osobne dokumenty), relacje „zastępuje” i „wynika z” oraz historia zmian dokumentu"},
   {"version":"0.51.1.0","kind":"w","date":"2026-12-01","title":"Dokumenty: nazwę folderu zmienia ołówek przy tytule, a przycisk usuwania folderu nazywa się „Usuń”"},

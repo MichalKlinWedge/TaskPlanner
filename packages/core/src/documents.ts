@@ -503,7 +503,7 @@ export const documentView = (version: Pick<DocVersion, 'mime' | 'url'> | null) =
 
 // ── Foldery inteligentne ─────────────────────────────────────────────────────────────────────
 
-export type SmartFolder = 'missing' | 'review' | 'expiring' | 'workspace';
+export type SmartFolder = 'missing' | 'draft' | 'review' | 'expiring' | 'workspace';
 
 /** Dokumenty folderu inteligentnego (bez usuniętych), w kolejności nazwy. */
 export function smartFolderDocs(kind: SmartFolder, docs: readonly DocItem[], today: LocalDate): DocItem[] {
@@ -513,8 +513,8 @@ export function smartFolderDocs(kind: SmartFolder, docs: readonly DocItem[], tod
     .filter((d) =>
       kind === 'missing'
         ? d.status === 'required'
-        : kind === 'review'
-          ? d.status === 'review'
+        : kind === 'draft' || kind === 'review'
+          ? d.status === kind
           : kind === 'expiring'
             ? d.status !== 'obsolete' && d.validUntil !== null && d.validUntil <= limit
             : d.listId === null,
