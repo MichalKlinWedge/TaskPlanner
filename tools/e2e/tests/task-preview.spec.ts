@@ -23,7 +23,7 @@ test('podgląd zadania z listy i przejście do edycji i z powrotem', async ({ pa
   await taskRow(page, title).getByText(title).click();
   await expect(preview).toHaveCount(0);
   await panel.getByRole('group', { name: 'Tryb opisu' }).getByRole('button', { name: 'Markdown', exact: true }).click();
-  await panel.getByRole('textbox', { name: 'Nowy komentarz' }).fill('Komentarz do podglądu');
+  await panel.getByRole('textbox', { name: 'Nowy komentarz' }).fill('**Komentarz** do podglądu');
   await panel.getByRole('button', { name: 'Dodaj komentarz' }).click();
   await panel.getByPlaceholder('Dodaj podzadanie').fill(step);
   await panel.getByPlaceholder('Dodaj podzadanie').press('Enter');
@@ -38,6 +38,8 @@ test('podgląd zadania z listy i przejście do edycji i z powrotem', async ({ pa
   await expect(preview).toContainText('Wysoki');
   await expect(preview).toContainText('podglad-tag');
   await expect(preview).toContainText('Komentarz do podglądu');
+  // Komentarz w podglądzie jest wyrenderowany z Markdown.
+  await expect(preview.getByTestId('comment-body').locator('strong')).toHaveText('Komentarz');
   await expect(preview.locator('[data-preview-section="Podzadania"]')).toContainText('0/1');
   await expect(preview.locator('input, textarea, select')).toHaveCount(0);
 

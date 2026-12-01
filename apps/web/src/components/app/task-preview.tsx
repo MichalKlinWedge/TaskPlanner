@@ -295,7 +295,9 @@ export function TaskPreview({ task, trash }: { task: ViewTask; trash?: TrashPrev
                   <span>{commentTime(c.postedAt, today, timeZone)}</span>
                   {c.editedAt ? <span title={`Edytowano ${commentTime(c.editedAt, today, timeZone)}`}>(edytowano)</span> : null}
                 </div>
-                <p className="mt-0.5 break-words whitespace-pre-wrap">{c.body}</p>
+                <div className="mt-0.5 break-words">
+                  <MarkdownPreview markdown={c.body} label="Treść komentarza" testId="comment-body" />
+                </div>
               </li>
             ))}
           </ol>

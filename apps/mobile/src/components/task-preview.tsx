@@ -347,9 +347,7 @@ export function TaskPreview({ task, data, today, trash }: { task: ViewTask; data
                 <Text style={{ color: p.fg, fontWeight: '600' }}>{commentAuthor(c.authorId, data.userId)}</Text> {commentTime(c.postedAt, today, timeZone)}
                 {c.editedAt ? ' (edytowano)' : ''}
               </Text>
-              <Text selectable style={{ color: p.fg, fontSize: 15 }}>
-                {c.body}
-              </Text>
+              <MarkdownView source={c.body} />
             </View>
           ))}
         </Part>
