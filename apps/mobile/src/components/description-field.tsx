@@ -38,16 +38,88 @@ function Pill({ label, onPress, color, hint }: { label: string; onPress: () => v
   );
 }
 
+/**
+ * Pole Markdown (opis, komentarze): pasek formatowania nad polem (core `markdownEdit`) i kontynuacja listy po Enter
+ * (`markdownNewline`). Zaznaczenie śledzone tutaj, treść w rodzicu.
+ */
+export function MarkdownInput({
+  value,
+  onChange,
+  label,
+  placeholder,
+  autoFocus,
+  minHeight = 140,
+  maxLength,
+}: {
+  value: string;
+  onChange: (text: string) => void;
+  label: string;
+  placeholder?: string;
+  autoFocus?: boolean;
+  minHeight?: number;
+  maxLength?: number;
+}) {
+  const p = usePalette();
+  const input = useRef<ComponentRef<typeof TextInput>>(null);
+  const selection = useRef({ start: value.length, end: value.length });
+  // Zaznaczenie po zmianie z przycisku — ustawiane, gdy pole ma już nowy tekst.
+  const nextSelection = useRef<{ start: number; end: number } | null>(null);
+  useEffect(() => {
+    const next = nextSelection.current;
+    if (!next) return;
+    nextSelection.current = null;
+    selection.current = next;
+    input.current?.setSelection(next.start, next.end);
+  }, [value]);
+
+  const change = (text: string, start: number, end: number) => {
+    nextSelection.current = { start, end };
+    onChange(text);
+  };
+  const format = (action: MarkdownAction) => {
+    const { start, end } = selection.current;
+    const edit = markdownEdit(value, Math.min(start, value.length), Math.min(end, value.length), action);
+    input.current?.focus();
+    change(applyMarkdownEdit(value, edit), edit.selStart, edit.selEnd);
+  };
+  const onChangeText = (text: string) => {
+    const continued = markdownNewline(value, text, selection.current.start);
+    if (continued) change(continued.text, continued.cursor, continued.cursor);
+    else onChange(text);
+  };
+  return (
+    <>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always" contentContainerStyle={styles.formats}>
+        {FORMATS.map((f) => (
+          <Pill key={f.action} label={f.icon} hint={f.label} onPress={() => format(f.action)} />
+        ))}
+      </ScrollView>
+      <TextInput
+        ref={input}
+        autoFocus={autoFocus}
+        multiline
+        value={value}
+        onChangeText={onChangeText}
+        onSelectionChange={(e) => {
+          selection.current = e.nativeEvent.selection;
+        }}
+        accessibilityLabel={label}
+        placeholder={placeholder}
+        placeholderTextColor={p.muted}
+        maxLength={maxLength}
+        textAlignVertical="top"
+        style={[styles.input, { color: p.fg, borderColor: p.border, minHeight }]}
+      />
+    </>
+  );
+}
+
 export function DescriptionField({ taskId, readOnly = false }: { taskId: string; readOnly?: boolean }) {
   const p = usePalette();
   const { run } = useTaskActions();
   const saved = useLocalQuery(['tasks'], async (engine) => ((await engine.db.all<{ d: string | null }>('select description_md as d from tasks where id = ?', [taskId]))[0]?.d ?? ''), [taskId]);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
-  const input = useRef<ComponentRef<typeof TextInput>>(null);
-  const selection = useRef({ start: 0, end: 0 });
-  // Zaznaczenie po zmianie z przycisku — ustawiane, gdy pole ma już nowy tekst.
-  const nextSelection = useRef<{ start: number; end: number } | null>(null);
   const save = (value: string) => {
     const md = value.trim();
     if (md !== (saved ?? '').trim()) void run([{ table: 'tasks', id: taskId, patch: { description_md: md || null } }]);
@@ -72,29 +144,6 @@ export function DescriptionField({ taskId, readOnly = false }: { taskId: string;
       flush.current();
     };
   }, []);
-  useEffect(() => {
-    const next = nextSelection.current;
-    if (!next) return;
-    nextSelection.current = null;
-    selection.current = next;
-    input.current?.setSelection(next.start, next.end);
-  }, [draft]);
-
-  const change = (text: string, start: number, end: number) => {
-    nextSelection.current = { start, end };
-    setDraft(text);
-  };
-  const format = (action: MarkdownAction) => {
-    const { start, end } = selection.current;
-    const edit = markdownEdit(draft, Math.min(start, draft.length), Math.min(end, draft.length), action);
-    input.current?.focus();
-    change(applyMarkdownEdit(draft, edit), edit.selStart, edit.selEnd);
-  };
-  const onChangeText = (text: string) => {
-    const continued = markdownNewline(draft, text, selection.current.start);
-    if (continued) change(continued.text, continued.cursor, continued.cursor);
-    else setDraft(text);
-  };
 
   if (saved === undefined) return null;
   if (!editing) {
@@ -113,7 +162,6 @@ export function DescriptionField({ taskId, readOnly = false }: { taskId: string;
                 // Zmiana z innego urządzenia nie przerywa pisania: szkic tylko przy wejściu w edycję.
                 entry.current = saved;
                 stored.current = saved;
-                selection.current = { start: saved.length, end: saved.length };
                 setDraft(saved);
                 setEditing(true);
               }}
@@ -125,25 +173,7 @@ export function DescriptionField({ taskId, readOnly = false }: { taskId: string;
   }
   return (
     <View style={{ gap: 8 }}>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always" contentContainerStyle={styles.formats}>
-        {FORMATS.map((f) => (
-          <Pill key={f.action} label={f.icon} hint={f.label} onPress={() => format(f.action)} />
-        ))}
-      </ScrollView>
-      <TextInput
-        ref={input}
-        autoFocus
-        multiline
-        value={draft}
-        onChangeText={onChangeText}
-        onSelectionChange={(e) => {
-          selection.current = e.nativeEvent.selection;
-        }}
-        placeholder="Markdown: **pogrubienie**, *kursywa*, - lista, - [ ] pole, [link](https://…)"
-        placeholderTextColor={p.muted}
-        textAlignVertical="top"
-        style={[styles.input, { color: p.fg, borderColor: p.border }]}
-      />
+      <MarkdownInput autoFocus value={draft} onChange={setDraft} label="Opis zadania (Markdown)" placeholder="Markdown: **pogrubienie**, *kursywa*, - lista, - [ ] pole, [link](https://…)" />
       <View style={styles.pills}>
         <Pill
           label="Gotowe"
@@ -179,6 +209,6 @@ const styles = StyleSheet.create({
   pills: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
   formats: { flexDirection: 'row', gap: 6 },
   pill: { borderWidth: 1, borderRadius: 14, paddingHorizontal: 11, paddingVertical: 5, minHeight: 36, justifyContent: 'center' },
-  input: { borderWidth: 1, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8, fontSize: 15, minHeight: 140 },
+  input: { borderWidth: 1, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8, fontSize: 15 },
   preview: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 8, padding: 10 },
 });

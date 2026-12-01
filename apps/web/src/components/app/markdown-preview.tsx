@@ -1,6 +1,6 @@
 "use client";
 
-/** Opis zadania (Markdown) tylko do odczytu — podgląd w edytorze opisu i w podglądzie zadania. */
+/** Markdown tylko do odczytu — podgląd opisu (edytor, podgląd zadania) i komentarzy. */
 import { TaskItem } from "@tiptap/extension-list";
 import { EditorContent, useEditor } from "@tiptap/react";
 import { attachmentRefId } from "@taskplanner/core";
@@ -31,9 +31,23 @@ function previewExtensions(files: Files, checkable: boolean) {
 /**
  * Markdown opisu wyrenderowany przez TipTap tylko do odczytu (ten sam GFM co wcześniej w edytorze).
  * `onToggleCheckbox(index, total)` — kliknięte pole listy zadań (kolejne w podglądzie, z `total` wszystkich);
- * `false` = nie zapisano, pole wraca do poprzedniego stanu.
+ * `false` = nie zapisano, pole wraca do poprzedniego stanu. `label` / `testId` / `empty` — domyślnie dla opisu.
  */
-export function MarkdownPreview({ markdown, onEdit, onToggleCheckbox }: { markdown: string; onEdit?: () => void; onToggleCheckbox?: (index: number, total: number) => boolean }) {
+export function MarkdownPreview({
+  markdown,
+  onEdit,
+  onToggleCheckbox,
+  label = "Podgląd opisu",
+  testId = "description-preview",
+  empty = "Brak opisu.",
+}: {
+  markdown: string;
+  onEdit?: () => void;
+  onToggleCheckbox?: (index: number, total: number) => boolean;
+  label?: string;
+  testId?: string;
+  empty?: string;
+}) {
   const checkable = !!onToggleCheckbox;
   const toggle = useRef(onToggleCheckbox);
   useEffect(() => {
@@ -75,7 +89,7 @@ export function MarkdownPreview({ markdown, onEdit, onToggleCheckbox }: { markdo
     content: "",
     immediatelyRender: false,
     editable: false,
-    editorProps: { attributes: { "aria-label": "Podgląd opisu" } },
+    editorProps: { attributes: { "aria-label": label } },
   });
   // Plik z opisu pojawił się lokalnie (wysłany, zsynchronizowany) albo zniknął: obrazy rysują się od nowa.
   const shownFiles = useRef(files.key);
@@ -86,8 +100,8 @@ export function MarkdownPreview({ markdown, onEdit, onToggleCheckbox }: { markdo
   }, [editor, markdown, files.key]);
   return (
     <>
-      <div ref={box} className={PREVIEW_CLASS} onDoubleClick={onEdit} title={onEdit ? "Dwuklik — edycja Markdown" : undefined} data-testid="description-preview">
-        {markdown.trim() ? <EditorContent editor={editor} /> : <p className="text-[var(--muted)]">Brak opisu.</p>}
+      <div ref={box} className={PREVIEW_CLASS} onDoubleClick={onEdit} title={onEdit ? "Dwuklik — edycja Markdown" : undefined} data-testid={testId}>
+        {markdown.trim() ? <EditorContent editor={editor} /> : <p className="text-[var(--muted)]">{empty}</p>}
       </div>
       {files.dialog}
     </>

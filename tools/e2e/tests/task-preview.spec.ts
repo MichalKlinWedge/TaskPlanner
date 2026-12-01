@@ -22,7 +22,7 @@ test('podgląd zadania z listy i przejście do edycji i z powrotem', async ({ pa
   const preview = panel.getByTestId('task-preview');
   await taskRow(page, title).getByText(title).click();
   await expect(preview).toHaveCount(0);
-  await panel.getByRole('button', { name: 'Markdown', exact: true }).click();
+  await panel.getByRole('group', { name: 'Tryb opisu' }).getByRole('button', { name: 'Markdown', exact: true }).click();
   await panel.getByRole('textbox', { name: 'Nowy komentarz' }).fill('Komentarz do podglądu');
   await panel.getByRole('button', { name: 'Dodaj komentarz' }).click();
   await panel.getByPlaceholder('Dodaj podzadanie').fill(step);

@@ -15,9 +15,9 @@ test('odhaczenie pola listy zadań w podglądzie opisu', async ({ page, server }
 
   const panel = page.getByRole('complementary', { name: 'Zadanie', exact: true });
   await taskRow(page, title).getByText(title).click();
-  await panel.getByRole('button', { name: 'Markdown', exact: true }).click();
+  await panel.getByRole('group', { name: 'Tryb opisu' }).getByRole('button', { name: 'Markdown', exact: true }).click();
   await panel.getByRole('textbox', { name: 'Opis zadania (Markdown)' }).fill(['- [ ] mleko', '```', '- [ ] w kodzie', '```', '- [ ] chleb'].join('\n'));
-  await panel.getByRole('button', { name: 'Podgląd', exact: true }).click();
+  await panel.getByRole('group', { name: 'Tryb opisu' }).getByRole('button', { name: 'Podgląd', exact: true }).click();
   await server.waitForTask(title, (t) => description(t).includes('- [ ] chleb'));
 
   const preview = panel.getByTestId('description-preview');

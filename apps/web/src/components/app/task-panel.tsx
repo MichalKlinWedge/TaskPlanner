@@ -64,15 +64,10 @@ import {
   TASK_STATUS,
   taskLinks,
   tagsForWorkspace,
-  MARKDOWN_SHORTCUTS,
-  htmlToMarkdown,
-  markdownContinueList,
   markdownCheckboxLines,
-  markdownEdit,
   attachmentInsertEdit,
   appendAttachments,
   fileProblem,
-  markdownPaste,
   toggleMarkdownCheckbox,
   reorderTaskTagOps,
   taskTagId,
@@ -84,9 +79,6 @@ import {
   type ActivityRow,
   type LocalDate,
   type LocalTime,
-  type MarkdownAction,
-  type MarkdownTextEdit,
-  type PastedMarkdown,
   type Priority,
   type Recurrence,
   type TaskLink,
@@ -95,7 +87,7 @@ import {
   type TrashPreview,
   type ViewTask,
 } from "@taskplanner/core";
-import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type CSSProperties, type DragEvent as ReactDragEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { listEditable } from "@/lib/app-data";
@@ -111,6 +103,7 @@ import { BreakdownField } from "./ai-breakdown";
 import { AppEnvProvider, useAppEnv } from "./app-env";
 import { AttachmentsField, useAttachments } from "./attachments";
 import { TaskTimeField } from "./focus";
+import { applyTextEdit, MarkdownModeSwitch, useMarkdownInput } from "./markdown-input";
 import { MarkdownPreview } from "./markdown-preview";
 import { PurgeButton } from "./purge-button";
 import { QuickAdd } from "./quick-add";
@@ -933,31 +926,10 @@ function CommentsField({ task }: { task: ViewTask }) {
     const { ops, undo } = deleteCommentOps(id, new Date());
     void run(ops, { text: "Usunięto komentarz", undo });
   };
-  const keys = (save: () => void, cancel?: () => void) => (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-      e.preventDefault();
-      save();
-    }
-    if (e.key === "Escape" && cancel) {
-      e.stopPropagation();
-      cancel();
-    }
-  };
-  const area = "w-full resize-y rounded-md border border-[var(--line)] bg-transparent px-2 py-1.5 text-sm outline-none focus:border-[var(--accent)]";
-
   return (
     <Block title={`Komentarze${comments.length ? ` · ${comments.length}` : ""}`}>
       <div className="flex flex-col gap-1">
-        <textarea
-          aria-label="Nowy komentarz"
-          value={draft}
-          maxLength={MAX_COMMENT_LENGTH}
-          rows={2}
-          placeholder="Napisz komentarz… (Ctrl+Enter — dodaj)"
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={keys(submit)}
-          className={area}
-        />
+        <CommentInput label="Nowy komentarz" of="nowego komentarza" value={draft} onChange={setDraft} onSave={submit} rows={2} placeholder="Napisz komentarz w Markdown… (Ctrl+Enter — dodaj)" />
         {draft.trim() ? (
           <div>
             <Button onClick={submit}>Dodaj komentarz</Button>
@@ -985,15 +957,15 @@ function CommentsField({ task }: { task: ViewTask }) {
               </div>
               {editing?.id === c.id ? (
                 <div className="mt-1 flex flex-col gap-1">
-                  <textarea
+                  <CommentInput
                     autoFocus
-                    aria-label="Edycja komentarza"
+                    label="Edycja komentarza"
+                    of="edycji komentarza"
                     value={editing.text}
-                    maxLength={MAX_COMMENT_LENGTH}
+                    onChange={(text) => setEditing({ id: c.id, text })}
+                    onSave={saveEdit}
+                    onCancel={() => setEditing(null)}
                     rows={3}
-                    onChange={(e) => setEditing({ id: c.id, text: e.target.value })}
-                    onKeyDown={keys(saveEdit, () => setEditing(null))}
-                    className={area}
                   />
                   <div className="flex gap-2">
                     <Button onClick={saveEdit}>Zapisz</Button>
@@ -1003,13 +975,92 @@ function CommentsField({ task }: { task: ViewTask }) {
                   </div>
                 </div>
               ) : (
-                <p className="mt-0.5 break-words whitespace-pre-wrap">{c.body}</p>
+                <div className="mt-0.5 break-words">
+                  <MarkdownPreview markdown={c.body} label="Treść komentarza" testId="comment-body" onEdit={() => setEditing({ id: c.id, text: c.body })} />
+                </div>
               )}
             </li>
           ))}
         </ol>
       ) : null}
     </Block>
+  );
+}
+
+/**
+ * Pole komentarza w Markdown jak opis: „Markdown | Podgląd”, przyciski formatowania, skróty, kontynuacja listy,
+ * wklejanie z formatowaniem. Ctrl+Enter — `onSave`, Esc — `onCancel`.
+ */
+function CommentInput({
+  label,
+  of,
+  value,
+  onChange,
+  onSave,
+  onCancel,
+  rows,
+  placeholder,
+  autoFocus,
+}: {
+  label: string;
+  /** Dopełniacz do nazw przełącznika / paska / podglądu (bez `label` w środku — `getByLabel` znajduje samo pole). */
+  of: string;
+  value: string;
+  onChange: (text: string) => void;
+  onSave: () => void;
+  onCancel?: () => void;
+  rows: number;
+  placeholder?: string;
+  autoFocus?: boolean;
+}) {
+  const [preview, setPreview] = useState(false);
+  // Po wysłaniu (pole wyczyszczone) wraca pisanie.
+  const [prev, setPrev] = useState(value);
+  if (prev !== value) {
+    setPrev(value);
+    if (preview && !value) setPreview(false);
+  }
+  const area = useRef<HTMLTextAreaElement>(null);
+  const md = useMarkdownInput(area, onChange, { testId: "comment-paste" });
+  const onKeyDown = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      return onSave();
+    }
+    if (e.key === "Escape" && onCancel) {
+      e.stopPropagation();
+      return onCancel();
+    }
+    md.onKeyDown(e);
+  };
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="flex flex-wrap items-center gap-1">
+        <MarkdownModeSwitch preview={preview} onChange={setPreview} label={`Tryb ${of}`} />
+        {preview ? null : md.toolbar(`Formatowanie ${of}`)}
+      </div>
+      {preview ? (
+        <div className="min-h-12 rounded-md border border-[var(--line)] px-2 py-1.5" onDoubleClick={() => setPreview(false)}>
+          <MarkdownPreview markdown={value} label={`Podgląd ${of}`} testId="comment-preview" empty="Brak treści." />
+        </div>
+      ) : (
+        <textarea
+          ref={area}
+          autoFocus={autoFocus}
+          aria-label={label}
+          value={value}
+          maxLength={MAX_COMMENT_LENGTH}
+          rows={rows}
+          placeholder={placeholder}
+          spellCheck
+          onChange={(e) => onChange(e.target.value)}
+          onKeyDown={onKeyDown}
+          onPaste={md.onPaste}
+          className="w-full resize-y rounded-md border border-[var(--line)] bg-transparent px-2 py-1.5 font-mono text-[13px] leading-relaxed outline-none focus:border-[var(--accent)]"
+        />
+      )}
+      {md.pasteBar(value, preview)}
+    </div>
   );
 }
 
@@ -1436,34 +1487,6 @@ function RemindersField({ task, trashed }: { task: ViewTask; trashed: boolean })
 /** Tryb opisu zapamiętany na urządzeniu: tekst Markdown albo podgląd. */
 const DESCRIPTION_MODE_KEY = "tp-description-mode";
 
-/** Przyciski formatowania nad polem Markdown (grupy rozdziela `sep`). */
-const FORMAT_BUTTONS: { action: MarkdownAction; label: string; icon: ReactNode; sep?: true }[] = [
-  { action: "bold", label: "Pogrubienie (Ctrl+B)", icon: <b>B</b> },
-  { action: "italic", label: "Kursywa (Ctrl+I)", icon: <i className="font-serif">I</i> },
-  { action: "strike", label: "Przekreślenie", icon: <s>S</s> },
-  { action: "heading", label: "Nagłówek", icon: <b>H</b> },
-  { action: "quote", label: "Cytat", icon: "❝", sep: true },
-  { action: "code", label: "Kod (kilka linii = blok kodu)", icon: <span className="font-mono text-[11px]">{"</>"}</span> },
-  { action: "link", label: "Link (Ctrl+K)", icon: "🔗" },
-  { action: "bullet", label: "Lista punktowana", icon: "•", sep: true },
-  { action: "numbered", label: "Lista numerowana", icon: <span className="text-[11px]">1.</span> },
-  { action: "task", label: "Lista zadań", icon: "☑" },
-  { action: "table", label: "Tabela", icon: "▦", sep: true },
-  { action: "rule", label: "Linia pozioma", icon: "―" },
-];
-
-/** Podmiana w polu tekstowym przez `insertText` — zostaje w historii „Cofnij” (Ctrl+Z) przeglądarki. */
-function applyTextEdit(area: HTMLTextAreaElement, edit: MarkdownTextEdit, setText: (text: string) => void) {
-  area.focus();
-  area.setSelectionRange(edit.from, edit.to);
-  const done = edit.insert ? document.execCommand("insertText", false, edit.insert) : edit.from === edit.to || document.execCommand("delete");
-  if (!done) {
-    area.setRangeText(edit.insert, edit.from, edit.to);
-    setText(area.value);
-  }
-  area.setSelectionRange(edit.selStart, edit.selEnd);
-}
-
 /**
  * Opis zadania w Markdown — w panelu i w trybie skupienia. Edycja = tekst źródłowy (GFM) z przyciskami
  * formatowania (core `markdownEdit`, skróty Ctrl+B/I/K, Enter kontynuuje listę), przełącznik „Podgląd”
@@ -1546,29 +1569,7 @@ export function DescriptionEditor({ taskId, readOnly = false }: { taskId: string
   }, [full, closeFull]);
 
   const area = useRef<HTMLTextAreaElement>(null);
-  const format = (action: MarkdownAction) => {
-    const el = area.current;
-    if (el) applyTextEdit(el, markdownEdit(el.value, el.selectionStart, el.selectionEnd, action), setDraft);
-  };
-  const onAreaKey = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
-    const el = e.currentTarget;
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && MARKDOWN_SHORTCUTS[e.key.toLowerCase()]) {
-      e.preventDefault();
-      format(MARKDOWN_SHORTCUTS[e.key.toLowerCase()]!);
-    } else if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !e.nativeEvent.isComposing && el.selectionStart === el.selectionEnd) {
-      const edit = markdownContinueList(el.value, el.selectionStart);
-      if (edit) {
-        e.preventDefault();
-        applyTextEdit(el, edit, setDraft);
-      }
-    }
-  };
-
-  // Ostatnio wklejony tekst, który da się zamienić na Markdown — do pierwszej zmiany treści.
-  const [pasted, setPasted] = useState<{ text: string; from: number; to: number; result: PastedMarkdown } | null>(null);
-  const [pasteNote, setPasteNote] = useState<string | null>(null);
-  const insertText = (el: HTMLTextAreaElement, from: number, to: number, insert: string) =>
-    applyTextEdit(el, { from, to, insert, selStart: from + insert.length, selEnd: from + insert.length }, setDraft);
+  const md = useMarkdownInput(area, setDraft, { onFiles: (files) => void attachFiles(files), testId: "description-paste" });
   // Pliki z opisu: najpierw kolejka (id), potem odnośniki w miejscu kursora; w podglądzie — na końcu opisu.
   const [dropping, setDropping] = useState(false);
   const attachFiles = async (files: readonly File[]) => {
@@ -1611,86 +1612,18 @@ export function DescriptionEditor({ taskId, readOnly = false }: { taskId: string
           void attachFiles(files);
         },
       };
-  const onAreaPaste = (e: ReactClipboardEvent<HTMLTextAreaElement>) => {
-    const el = e.currentTarget;
-    setPasteNote(null);
-    setPasted(null);
-    // Sam obraz / plik w schowku (zrzut ekranu, „Kopiuj obraz”); Word i Excel dokładają obraz do tekstu — wtedy tekst.
-    const clipFiles = [...e.clipboardData.files];
-    if (clipFiles.length && !e.clipboardData.getData("text/plain").trim()) {
-      e.preventDefault();
-      void attachFiles(clipFiles);
-      return;
-    }
-    const html = e.clipboardData.getData("text/html");
-    const result = html ? htmlToMarkdown(html) : null;
-    const plain = e.clipboardData.getData("text/plain").replace(/\r\n?/g, "\n");
-    if (!result?.formatted || !plain) return;
-    e.preventDefault();
-    const from = Math.min(el.selectionStart, el.selectionEnd);
-    insertText(el, from, Math.max(el.selectionStart, el.selectionEnd), plain);
-    setPasted({ text: el.value, from, to: from + plain.length, result });
-  };
-  const convertPasted = () => {
-    const el = area.current;
-    if (el && pasted && el.value === pasted.text) applyTextEdit(el, markdownPaste(el.value, pasted.from, pasted.to, pasted.result), setDraft);
-    setPasted(null);
-  };
-  const pasteFormatted = async () => {
-    const el = area.current;
-    if (!el) return;
-    setPasteNote(null);
-    setPasted(null);
-    let html = "";
-    let plain = "";
-    try {
-      // Chrome: bez czyszczenia HTML zostają listy Worda; inne przeglądarki pomijają opcję.
-      const read = navigator.clipboard.read as (options?: { unsanitized: string[] }) => Promise<ClipboardItem[]>;
-      for (const item of await read.call(navigator.clipboard, { unsanitized: ["text/html"] })) {
-        if (!html && item.types.includes("text/html")) html = await (await item.getType("text/html")).text();
-        if (!plain && item.types.includes("text/plain")) plain = await (await item.getType("text/plain")).text();
-      }
-    } catch {
-      setPasteNote("Przeglądarka nie dała dostępu do schowka — wklej przez Ctrl+V, a potem wybierz „Zamień na Markdown” pod polem.");
-      return;
-    }
-    // Okno zgody mogło zabrać fokus, a w tym czasie panel mógł się zamknąć.
-    if (!el.isConnected) return;
-    const result = html ? htmlToMarkdown(html) : null;
-    // Bez formatowania lepszy jest zwykły tekst (np. skopiowane źródło Markdown — bez ukośników).
-    if (result && (result.formatted || !plain)) applyTextEdit(el, markdownPaste(el.value, el.selectionStart, el.selectionEnd, result), setDraft);
-    else if (plain) insertText(el, el.selectionStart, el.selectionEnd, plain.replace(/\r\n?/g, "\n"));
-    else setPasteNote("W schowku nie ma tekstu.");
-  };
-
-  const iconClass = full ? "shrink-0" : "w-6! shrink-0";
-  const sepClass = full ? "mx-1" : "mx-0.5";
   const fullButton = full ? (
     <Button kind="ghost" className="shrink-0 text-xs" onClick={closeFull}>
       ✕ Zamknij (Esc)
     </Button>
   ) : (
-    <IconButton label="Pełny ekran" className={iconClass} onClick={() => setFull(true)}>
+    <IconButton label="Pełny ekran" className="w-6! shrink-0" onClick={() => setFull(true)}>
       ⛶
     </IconButton>
   );
   const toolbar = (
     <div className="flex flex-wrap items-center gap-1">
-      {readOnly ? null : (
-        <div className="inline-flex rounded-md border border-[var(--line)] p-0.5 text-xs" role="group" aria-label="Tryb opisu">
-          {([false, true] as const).map((p) => (
-            <button
-              key={String(p)}
-              type="button"
-              aria-pressed={preview === p}
-              onClick={() => setPreview(p)}
-              className={`rounded px-2 py-0.5 ${preview === p ? "bg-[var(--accent)] text-white" : "text-[var(--muted)] hover:bg-[var(--hover)]"}`}
-            >
-              {p ? "Podgląd" : "Markdown"}
-            </button>
-          ))}
-        </div>
-      )}
+      {readOnly ? null : <MarkdownModeSwitch preview={preview} onChange={setPreview} label="Tryb opisu" />}
       {preview ? (
         <>
           <span className="flex-1" />
@@ -1698,23 +1631,7 @@ export function DescriptionEditor({ taskId, readOnly = false }: { taskId: string
         </>
       ) : (
         // Jeden wiersz z „⛶” na końcu; w wąskim panelu węższe przyciski i odstępy.
-        <div className="flex grow items-center" role="toolbar" aria-label="Formatowanie opisu">
-          {FORMAT_BUTTONS.map((b) => (
-            <span key={b.action} className="contents">
-              {b.sep ? <span aria-hidden className={`${sepClass} h-4 w-px shrink-0 bg-[var(--line)]`} /> : null}
-              {/* `mousedown` bez domyślnej akcji: pole nie traci fokusu (ani zaznaczenia) przy kliknięciu. */}
-              <IconButton label={b.label} className={iconClass} onMouseDown={(e) => e.preventDefault()} onClick={() => format(b.action)}>
-                {b.icon}
-              </IconButton>
-            </span>
-          ))}
-          <span aria-hidden className={`${sepClass} h-4 w-px shrink-0 bg-[var(--line)]`} />
-          <IconButton label="Wklej z formatowaniem (zamiana na Markdown)" className={iconClass} onMouseDown={(e) => e.preventDefault()} onClick={() => void pasteFormatted()}>
-            📋
-          </IconButton>
-          <span className="flex-1" />
-          {fullButton}
-        </div>
+        md.toolbar("Formatowanie opisu", fullButton, full)
       )}
     </div>
   );
@@ -1730,8 +1647,8 @@ export function DescriptionEditor({ taskId, readOnly = false }: { taskId: string
         value={draft}
         autoFocus={fullScreen}
         onChange={(e) => setDraft(e.target.value)}
-        onKeyDown={onAreaKey}
-        onPaste={onAreaPaste}
+        onKeyDown={md.onKeyDown}
+        onPaste={md.onPaste}
         {...dropZone}
         onFocus={() => setEditing(true)}
         onBlur={() => {
@@ -1746,28 +1663,7 @@ export function DescriptionEditor({ taskId, readOnly = false }: { taskId: string
       />
     );
 
-  const offer = !preview && pasted?.text === draft;
-  const pasteBar =
-    preview || (!offer && !pasteNote) ? null : (
-      <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--muted)]" role="status" data-testid="description-paste">
-        <span>{offer ? "Wklejono zwykły tekst." : pasteNote}</span>
-        {offer ? (
-          <Button className="px-2 py-0.5 text-xs" onMouseDown={(e) => e.preventDefault()} onClick={convertPasted}>
-            Zamień na Markdown
-          </Button>
-        ) : null}
-        <IconButton
-          label="Ukryj"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => {
-            setPasted(null);
-            setPasteNote(null);
-          }}
-        >
-          ✕
-        </IconButton>
-      </div>
-    );
+  const pasteBar = md.pasteBar(draft, preview);
 
   return (
     <div className="flex flex-col gap-2">

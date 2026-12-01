@@ -94,7 +94,8 @@ import { confirm, useTaskActions } from '@/components/actions';
 import { BreakdownField } from '@/components/ai-breakdown';
 import { AttachmentsField } from '@/components/attachments-field';
 import { ColorPicker } from '@/components/color-picker';
-import { DescriptionField } from '@/components/description-field';
+import { DescriptionField, MarkdownInput } from '@/components/description-field';
+import { MarkdownView } from '@/components/markdown-view';
 import { LockedSections, PanelSection, useSectionsLocked } from '@/components/panel-section';
 import { PurgeButton } from '@/components/purge-button';
 import { pickAmount, pickDate, pickOption, pickTime } from '@/components/pickers';
@@ -836,17 +837,7 @@ function CommentsField({ task, data, today }: { task: ViewTask; data: AppData; t
 
   return (
     <Block title={`Komentarze${comments.length ? ` · ${comments.length}` : ''}`}>
-      <TextInput
-        multiline
-        value={draft}
-        onChangeText={setDraft}
-        placeholder="Napisz komentarz…"
-        placeholderTextColor={p.muted}
-        maxLength={MAX_COMMENT_LENGTH}
-        accessibilityLabel="Nowy komentarz"
-        textAlignVertical="top"
-        style={[styles.input, styles.commentInput, { color: p.fg, borderColor: p.border }]}
-      />
+      <CommentInput label="Nowy komentarz" value={draft} onChange={setDraft} placeholder="Napisz komentarz w Markdown…" />
       {draft.trim() ? (
         <View style={styles.pills}>
           <Pill label="Dodaj komentarz" color={p.accent} onPress={submit} />
@@ -863,16 +854,7 @@ function CommentsField({ task, data, today }: { task: ViewTask; data: AppData; t
           </View>
           {editing?.id === c.id ? (
             <>
-              <TextInput
-                autoFocus
-                multiline
-                value={editing.text}
-                onChangeText={(text) => setEditing({ id: c.id, text })}
-                maxLength={MAX_COMMENT_LENGTH}
-                accessibilityLabel="Edycja komentarza"
-                textAlignVertical="top"
-                style={[styles.input, styles.commentInput, { color: p.fg, borderColor: p.border }]}
-              />
+              <CommentInput autoFocus label="Edycja komentarza" value={editing.text} onChange={(text) => setEditing({ id: c.id, text })} />
               <View style={styles.pills}>
                 <Pill label="Zapisz" color={p.accent} onPress={saveEdit} />
                 <Pill label="Anuluj" onPress={() => setEditing(null)} />
@@ -880,9 +862,7 @@ function CommentsField({ task, data, today }: { task: ViewTask; data: AppData; t
             </>
           ) : (
             <>
-              <Text selectable style={{ color: p.fg, fontSize: 15 }}>
-                {c.body}
-              </Text>
+              <MarkdownView source={c.body} />
               <View style={styles.pills}>
                 <Pill label="Edytuj" onPress={() => setEditing({ id: c.id, text: c.body })} />
                 <Pill label="Usuń" color={p.bad} onPress={() => remove(c.id)} />
@@ -892,6 +872,33 @@ function CommentsField({ task, data, today }: { task: ViewTask; data: AppData; t
         </View>
       ))}
     </Block>
+  );
+}
+
+/** Pole komentarza w Markdown jak opis: pasek formatowania i przełącznik „Markdown | Podgląd”. */
+function CommentInput({ label, value, onChange, placeholder, autoFocus }: { label: string; value: string; onChange: (text: string) => void; placeholder?: string; autoFocus?: boolean }) {
+  const p = usePalette();
+  const [preview, setPreview] = useState(false);
+  // Po wysłaniu (pole wyczyszczone) wraca pisanie.
+  const [prev, setPrev] = useState(value);
+  if (prev !== value) {
+    setPrev(value);
+    if (preview && !value) setPreview(false);
+  }
+  return (
+    <View style={{ gap: 8 }}>
+      <View style={styles.pills}>
+        <Pill label="Markdown" color={preview ? undefined : p.accent} onPress={() => setPreview(false)} />
+        <Pill label="Podgląd" color={preview ? p.accent : undefined} onPress={() => setPreview(true)} />
+      </View>
+      {preview ? (
+        <View style={[styles.commentPreview, { borderColor: p.border }]}>
+          {value.trim() ? <MarkdownView source={value} /> : <Text style={{ color: p.muted, fontSize: 14 }}>Brak treści.</Text>}
+        </View>
+      ) : (
+        <MarkdownInput autoFocus={autoFocus} label={label} value={value} onChange={onChange} placeholder={placeholder} maxLength={MAX_COMMENT_LENGTH} minHeight={64} />
+      )}
+    </View>
   );
 }
 
@@ -1268,7 +1275,7 @@ const styles = StyleSheet.create({
   tagColor: { marginTop: 10, gap: 8 },
   tagColorHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   comment: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 8, gap: 6 },
-  commentInput: { minHeight: 64 },
+  commentPreview: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 8, padding: 10, minHeight: 64 },
   reminder: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   dependency: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   candidate: { flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: StyleSheet.hairlineWidth, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 9 },

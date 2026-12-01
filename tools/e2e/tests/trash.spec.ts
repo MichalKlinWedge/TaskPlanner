@@ -14,7 +14,7 @@ test('szczegóły zadania z kosza: podgląd, podzadanie, przywrócenie; nowe urz
   const created = await server.waitForTask(title);
   await taskRow(page, title).getByText(title).click();
   const panel = page.getByRole('complementary', { name: 'Zadanie', exact: true });
-  await panel.getByRole('button', { name: 'Markdown', exact: true }).click();
+  await panel.getByRole('group', { name: 'Tryb opisu' }).getByRole('button', { name: 'Markdown', exact: true }).click();
   await panel.getByRole('textbox', { name: 'Opis zadania (Markdown)' }).fill('Opis **ważny**');
   await panel.getByRole('textbox', { name: 'Nowy komentarz' }).fill('Komentarz przed usunięciem');
   await panel.getByRole('button', { name: 'Dodaj komentarz' }).click();
