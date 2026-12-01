@@ -667,14 +667,14 @@ function DocumentTasks({ doc }: { doc: DocItem }) {
 function RelatedTask({ link, task, doc, today, editable }: { link: TaskDocLink; task: ViewTask; doc: DocItem; today: LocalDate; editable: boolean }) {
   const { run } = useTaskActions();
   const note = link.role === "requires" ? requirement(doc.status, link.requiredStatus ?? "ready", link.waivedAt) : null;
-  if (!note && !editable) return <TaskItem task={task} today={today} />;
+  if (!note && !editable) return <TaskItem task={task} today={today} selectable={false} />;
   const unlink = () => {
     const made = unlinkDocumentOps(link);
     void run(made.ops, { text: `Odłączono „${task.title}” od dokumentu`, undo: made.undo });
   };
   return (
     <>
-      <TaskItem task={task} today={today} />
+      <TaskItem task={task} today={today} selectable={false} />
       <li className="flex flex-wrap items-center gap-2 pb-1 pl-9 text-xs" data-testid="doc-task-link-row">
         {note ? <span className={note.ok ? "text-[var(--muted)]" : "text-[var(--danger)]"}>{note.text}</span> : null}
         {note && editable ? (

@@ -220,6 +220,8 @@ export interface TaskItemProps {
   columnTags?: ReadonlySet<string> | null;
   /** Szerokości kolumn ustawione w nagłówku (`useListWidths`); brak = domyślne. */
   widths?: ColumnWidths;
+  /** `false` — wiersz poza widokiem (np. „Powiązane zadania” w panelu dokumentu): klik tylko otwiera, bez zaznaczania do operacji grupowych. */
+  selectable?: boolean;
 }
 
 /** Szerokości kolumn — wspólne dla wiersza i nagłówka `TaskColumnsHeader`. */
@@ -376,11 +378,12 @@ export function DoneCircle({ task, closed, readOnly, onToggle, className = "", s
   );
 }
 
-export function TaskItem({ task, today, showDate = true, listName, depth = 0, progress, collapsed, onCollapse, virtualDate, habitDone, dnd, columns = [], onAddSubtask, onToday, onTomorrow, onLater, lateMin = 0, columnTags, widths = {} }: TaskItemProps) {
+export function TaskItem({ task, today, showDate = true, listName, depth = 0, progress, collapsed, onCollapse, virtualDate, habitDone, dnd, columns = [], onAddSubtask, onToday, onTomorrow, onLater, lateMin = 0, columnTags, widths = {}, selectable = true }: TaskItemProps) {
   const { toggle } = useTaskActions();
   const { openTask, openTaskId, openTaskMode, selectedIds, select, data, trashed } = useAppEnv();
   const inTrash = trashed?.has(task.id) ?? false;
-  const selected = !inTrash && selectedIds.has(task.id);
+  const canSelect = selectable && !inTrash;
+  const selected = canSelect && selectedIds.has(task.id);
   const attachments = data.attachments.get(task.id)?.length ?? 0;
   const docsMissing = useDocGates().get(task.id) ?? 0;
   const closed = task.kind === "habit" ? Boolean(habitDone) : !isOpen(task);
@@ -390,8 +393,8 @@ export function TaskItem({ task, today, showDate = true, listName, depth = 0, pr
   const overdue = !virtualDate && !closed && task.dueDate !== null && task.dueDate < today;
   const color = PRIORITY[task.priority]?.color ?? PRIORITY[4].color;
   const onOpen = (e: MouseEvent) => {
-    // Zadań z kosza nie zaznacza się do operacji grupowych.
-    if (inTrash) return openTask(task.id);
+    // Zadań z kosza (i spoza widoku) nie zaznacza się do operacji grupowych.
+    if (!canSelect) return openTask(task.id);
     // Ctrl / Shift + klik — zaznaczanie wielu (operacje grupowe), zwykły klik — panel.
     if (e.ctrlKey || e.metaKey) return select(task.id, "toggle");
     if (e.shiftKey) return select(task.id, "range");
@@ -509,7 +512,7 @@ export function TaskItem({ task, today, showDate = true, listName, depth = 0, pr
         title="Podgląd zadania"
         aria-pressed={openTaskId === task.id && openTaskMode === "preview"}
         onClick={() => {
-          if (!inTrash) select(task.id);
+          if (canSelect) select(task.id);
           openTask(task.id, "preview");
         }}
         className="mt-px flex h-5 shrink-0 items-center rounded px-1 text-[var(--muted)] opacity-50 group-hover:opacity-100 hover:bg-[var(--hover)] hover:text-[var(--accent)] focus:opacity-100 aria-pressed:text-[var(--accent)] aria-pressed:opacity-100"
