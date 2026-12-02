@@ -362,6 +362,7 @@ function EmailSection({ doc, docs, versions }: { doc: DocItem; docs: DocsData; v
     }
   };
   if (!meta) return null;
+  const mailDateTime = (at: string) => new Date(at).toLocaleString('pl-PL', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   const line = (label: string, value: string) => (
     <Text style={{ color: p.fg, fontSize: 13 }}>
       <Text style={{ color: p.muted }}>{label}: </Text>
@@ -373,7 +374,8 @@ function EmailSection({ doc, docs, versions }: { doc: DocItem; docs: DocsData; v
       {line('Od', meta.from ?? '—')}
       {meta.to.length ? line('Do', meta.to.join(', ')) : null}
       {meta.cc.length ? line('DW', meta.cc.join(', ')) : null}
-      {line('Data', meta.date ? new Date(meta.date).toLocaleString('pl-PL', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—')}
+      {line('Wysłano', meta.date ? mailDateTime(meta.date) : '—')}
+      {meta.received ? line('Odebrano', mailDateTime(meta.received)) : null}
       {meta.subject && meta.subject !== doc.title ? line('Temat', meta.subject) : null}
       {body && body !== 'loading' ? <MarkdownView source={body || 'Wiadomość bez treści.'} /> : doc.excerpt ? <Text style={{ color: p.fg, fontSize: 14 }}>{doc.excerpt}</Text> : <Text style={{ color: p.muted, fontSize: 13 }}>Wiadomość bez treści.</Text>}
       {file && (body === null || body === 'loading') ? (

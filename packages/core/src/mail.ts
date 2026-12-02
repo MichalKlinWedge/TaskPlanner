@@ -42,6 +42,8 @@ export interface ParsedMail {
   inReplyTo?: string;
   references?: string;
   date?: string;
+  /** Wszystkie nagłówki w kolejności z pliku (`key` małymi literami); stąd `Received`. */
+  headers?: readonly { key: string; value: string }[];
   text?: string;
   html?: string;
   attachments?: readonly MailAttachment[];
@@ -98,6 +100,41 @@ function isoDate(value: string | undefined): string | null {
   return Number.isNaN(ms) ? null : new Date(ms).toISOString();
 }
 
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+/** Przestarzałe strefy z RFC 5322 §4.3 (w godzinach); inne litery = -0000. */
+const ZONES: Record<string, number> = { UT: 0, UTC: 0, GMT: 0, Z: 0, EST: -5, EDT: -4, CST: -6, CDT: -5, MST: -7, MDT: -6, PST: -8, PDT: -7 };
+
+/**
+ * Data w formacie RFC 5322 („Tue, 1 Dec 2026 10:05:00 +0100 (CET)”) → ISO; zła → `null`. Własny parser,
+ * bo `Date.parse` na Hermesie zna tylko ISO.
+ */
+export function rfc5322Date(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const m = /(\d{1,2})\s+([a-z]{3})[a-z]*\s+(\d{2,4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([+-]\d{4}|[a-z]{1,5})?/i.exec(value.replace(/\([^)]*\)/g, ' '));
+  if (!m) return null;
+  const month = MONTHS.indexOf(m[2]!.toLowerCase());
+  let year = Number(m[3]);
+  if (m[3]!.length === 2) year += year < 50 ? 2000 : 1900;
+  else if (m[3]!.length === 3) year += 1900;
+  const [day, hour, minute, second] = [Number(m[1]), Number(m[4]), Number(m[5]), Number(m[6] ?? 0)];
+  if (month < 0 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 60) return null;
+  const zone = m[7] ?? '+0000';
+  const offset = /^[+-]\d{4}$/.test(zone) ? (zone[0] === '-' ? -1 : 1) * (Number(zone.slice(1, 3)) * 60 + Number(zone.slice(3))) : (ZONES[zone.toUpperCase()] ?? 0) * 60;
+  const ms = Date.UTC(year, month, day, hour, minute, Math.min(second, 59)) - offset * 60_000;
+  return Number.isNaN(ms) ? null : new Date(ms).toISOString();
+}
+
+/** Odebranie maila: data po ostatnim „;” najnowszego (pierwszego w pliku) nagłówka `Received`, który ją ma. */
+export function receivedDate(headers: ParsedMail['headers']): string | null {
+  for (const h of headers ?? []) {
+    if (h.key.toLowerCase() !== 'received') continue;
+    const at = h.value.lastIndexOf(';');
+    const date = at < 0 ? null : rfc5322Date(h.value.slice(at + 1));
+    if (date) return date;
+  }
+  return null;
+}
+
 export function emailMeta(mail: ParsedMail): EmailMeta {
   const from = mail.from ? (mailboxes([mail.from]).map(addressText).find(Boolean) ?? null) : null;
   return {
@@ -105,6 +142,7 @@ export function emailMeta(mail: ParsedMail): EmailMeta {
     to: addressList(mail.to),
     cc: addressList(mail.cc),
     date: isoDate(mail.date),
+    received: receivedDate(mail.headers),
     subject: (mail.subject ?? '').replace(/\s+/g, ' ').trim().slice(0, 1000),
     messageId: messageIds(mail.messageId)[0] ?? null,
     inReplyTo: messageIds(mail.inReplyTo)[0] ?? null,
@@ -227,6 +265,16 @@ export interface ThreadItem {
   depth: number;
   /** Brakuje wiadomości, na którą ten mail odpowiada (nie zaimportowano jej). */
   orphan: boolean;
+}
+
+/**
+ * Data dokumentu na liście: mail — odebrania (bez niej wysłania), pozostałe i mail bez dat — dodania
+ * (`null` = jeszcze niewysłany na serwer).
+ */
+export function documentListDate(doc: Pick<DocItem, 'email' | 'createdAt'>): { at: string | null; kind: 'received' | 'sent' | 'added' } {
+  if (doc.email?.received) return { at: doc.email.received, kind: 'received' };
+  if (doc.email?.date) return { at: doc.email.date, kind: 'sent' };
+  return { at: doc.createdAt, kind: 'added' };
 }
 
 const mailTime = (d: DocItem) => d.email?.date ?? d.createdAt ?? '';

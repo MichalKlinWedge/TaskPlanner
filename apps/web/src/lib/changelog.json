@@ -1,4 +1,5 @@
 [
+  {"version":"0.52.8.0","kind":"w","date":"2026-12-02","title":"Dokumenty: mail pokazuje datę wysłania i odebrania, a lista dokumentów ma kolumnę „Data” (dla maili data odebrania albo wysłania)"},
   {"version":"0.52.7.0","kind":"w","date":"2026-12-02","title":"Dokumenty: zmiany grupowe — zaznacz kilka dokumentów i zmień naraz status, powiąż z zadaniem, ustaw termin lub ważność, przenieś albo usuń"},
   {"version":"0.52.6.1","kind":"z","date":"2026-12-02","title":"Dokumenty: przełącznik przestrzeni pamięta ostatni wybór (osobno dla każdego konta)"},
   {"version":"0.52.6.0","kind":"w","date":"2026-12-02","title":"Dokumenty: lista ma kolumny „Zadania” (liczba powiązanych zadań), „Dodano” i „Status” — daty i statusy stoją jedna pod drugą"},

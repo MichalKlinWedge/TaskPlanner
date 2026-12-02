@@ -77,6 +77,13 @@ export const DOCUMENT_KIND: Record<DocumentKind, string> = {
   note: 'Notatka',
 };
 
+/** Rodzaj daty w kolumnie „Data” listy dokumentów (`documentListDate`). */
+export const DOCUMENT_DATE_KIND: Record<'received' | 'sent' | 'added', string> = {
+  received: 'Odebrano',
+  sent: 'Wysłano',
+  added: 'Dodano',
+};
+
 export const LIST_KIND: Record<ListKind, string> = {
   inbox: 'Inbox',
   project: 'Projekt',

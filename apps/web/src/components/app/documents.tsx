@@ -13,12 +13,14 @@
  * zaznaczonego wiersza przenosi wszystkie zaznaczone.
  */
 import {
+  DOCUMENT_DATE_KIND,
   DOCUMENT_STATUS_HINT,
   accountPerson,
   columnDate,
   createDocumentOps,
   createFolderOps,
   deleteFolderOps,
+  documentListDate,
   documentTitleProblem,
   documentVersions,
   fileProblem,
@@ -522,7 +524,7 @@ function DocumentsScreen({ id, workspaceId, docs, picker }: { id?: string; works
                       Nazwa
                     </span>
                     <span className={COL_TASKS}>Zadania</span>
-                    <span className={COL_ADDED}>Dodano</span>
+                    <span className={COL_ADDED} title="Maile: data odebrania (bez niej — wysłania); pozostałe dokumenty: data dodania">Data</span>
                     <span className={COL_VERSIONS} />
                     <span className={COL_STATUS}>Status</span>
                   </li>
@@ -724,11 +726,13 @@ function useDocTaskCounts(): ReadonlyMap<string, { total: number; open: number }
   }, [rows, data.tasks]);
 }
 
-/** „1 gru” / „1 gru 2025” w strefie użytkownika; podpowiedź z godziną. */
-function addedLabel(createdAt: string | null, today: string, timeZone?: string): { text: string; title: string } {
-  if (!createdAt) return { text: "teraz", title: "Dodano przed chwilą — jeszcze nie wysłane" };
-  const local = localDateTimeAt(createdAt, timeZone);
-  return { text: columnDate(local.slice(0, 10), today), title: `Dodano ${columnDate(local.slice(0, 10), today)}, ${local.slice(11, 16).replace(/^0/, "")}` };
+/** Kolumna „Data” (`documentListDate`): „1 gru” / „1 gru 2025” w strefie użytkownika; podpowiedź z godziną i rodzajem. */
+function dateLabel(doc: DocItem, today: string, timeZone?: string): { text: string; title: string } {
+  const { at, kind } = documentListDate(doc);
+  if (!at) return { text: "teraz", title: "Dodano przed chwilą — jeszcze nie wysłane" };
+  const local = localDateTimeAt(at, timeZone);
+  const day = columnDate(local.slice(0, 10), today);
+  return { text: day, title: `${DOCUMENT_DATE_KIND[kind]} ${day}, ${local.slice(11, 16).replace(/^0/, "")}` };
 }
 
 function DocRow({
@@ -761,7 +765,7 @@ function DocRow({
   onDropFiles: (files: File[]) => void;
 }) {
   const { today, timeZone } = useAppEnv();
-  const added = addedLabel(doc.createdAt, today, timeZone);
+  const added = dateLabel(doc, today, timeZone);
   const [over, setOver] = useState(false);
   const count = documentVersions(versions, doc.id).length;
   const { pending } = useAttachments();

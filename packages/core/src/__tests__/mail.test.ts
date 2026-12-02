@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { addRelationOps, documentRelations, relationProblem, removeRelationOps } from '../document-relations.ts';
 import { documentFromRow, projectRootNode, type DocItem } from '../documents.ts';
-import { emailAddress, emailAttachments, emailBodyMarkdown, emailDocumentId, emailDocumentOps, emailExcerpt, emailSenderName, emailThread, messageIds, type ParsedMail } from '../mail.ts';
+import { emailAddress, emailAttachments, emailBodyMarkdown, emailDocumentId, emailDocumentOps, emailExcerpt, emailSenderName, emailThread, documentListDate, messageIds, receivedDate, rfc5322Date, type ParsedMail } from '../mail.ts';
 import { documentActivityEntries } from '../activity.ts';
 import type { TaskOp } from '../tasks.ts';
 
@@ -28,8 +28,9 @@ function database() {
   };
 }
 
-function mail(input: { id: string; subject?: string; date: string; inReplyTo?: string; references?: string[]; body?: string; from?: string; attachments?: { name: string; mime: string; data: string; inline?: boolean }[] }): string {
+function mail(input: { id: string; subject?: string; date: string; received?: string[]; inReplyTo?: string; references?: string[]; body?: string; from?: string; attachments?: { name: string; mime: string; data: string; inline?: boolean }[] }): string {
   const head = [
+    ...(input.received ?? []).map((r) => `Received: ${r}`),
     `From: ${input.from ?? 'Anna Nowak <anna@example.com>'}`,
     'To: Jan Kowalski <jan@example.com>, Zespół: Ola <ola@example.com>, Piotr <piotr@example.com>;',
     `Subject: ${input.subject ?? 'Odbiór robót'}`,
@@ -89,6 +90,45 @@ describe('emailBodyMarkdown', () => {
   });
 });
 
+describe('data odebrania', () => {
+  it('rfc5322Date: strefa liczbowa i nazwana, komentarz, rok dwucyfrowy, bzdury', () => {
+    expect(rfc5322Date('Tue, 1 Dec 2026 10:05:07 +0100 (CET)')).toBe('2026-12-01T09:05:07.000Z');
+    expect(rfc5322Date(' 30 Nov 2026 23:30 -0800')).toBe('2026-12-01T07:30:00.000Z');
+    expect(rfc5322Date('Mon, 30 Nov 26 12:00:00 GMT')).toBe('2026-11-30T12:00:00.000Z');
+    expect(rfc5322Date('Mon, 30 Nov 2026 12:00:00 PST')).toBe('2026-11-30T20:00:00.000Z');
+    expect(rfc5322Date('wczoraj')).toBeNull();
+    expect(rfc5322Date('32 Foo 2026 10:00:00 +0000')).toBeNull();
+    expect(rfc5322Date(undefined)).toBeNull();
+  });
+
+  it('receivedDate bierze pierwszy (najnowszy) nagłówek Received z datą', () => {
+    expect(
+      receivedDate([
+        { key: 'received', value: 'by mx.example.com with LMTP id abc' },
+        { key: 'received', value: 'from a.example (a.example [10.0.0.1]) by mx.example.com; Tue, 01 Dec 2026 10:00:05 +0100' },
+        { key: 'received', value: 'from b by a.example; Tue, 01 Dec 2026 10:00:01 +0100' },
+      ]),
+    ).toBe('2026-12-01T09:00:05.000Z');
+    expect(receivedDate([{ key: 'subject', value: 'x; 1 Dec 2026 10:00:00 +0000' }])).toBeNull();
+    expect(receivedDate(undefined)).toBeNull();
+  });
+
+  it('import zapisuje datę odebrania z pliku .eml', async () => {
+    const parsed = await parse(mail({ id: 'm1@x', date: 'Tue, 01 Dec 2026 10:00:00 +0100', received: ['from smtp.example by mx.example; Tue, 01 Dec 2026 10:02:30 +0100 (CET)', 'from x by smtp.example; Tue, 01 Dec 2026 10:00:10 +0100'] }));
+    const r = emailDocumentOps(parsed, { folder, workspaceId: W, file: { name: 'a.eml', sha256: 'h' } });
+    expect(r.ops[1]!.patch.email).toMatchObject({ date: '2026-12-01T09:00:00.000Z', received: '2026-12-01T09:02:30.000Z' });
+  });
+
+  it('documentListDate: odebrano, bez tego wysłano, poza mailami dodano', () => {
+    const email = { from: null, to: [], cc: [], date: '2026-12-01T09:00:00.000Z', subject: '', messageId: null, inReplyTo: null, references: [] };
+    const createdAt = '2026-12-02T08:00:00.000Z';
+    expect(documentListDate({ email: { ...email, received: '2026-12-01T09:02:00.000Z' }, createdAt })).toEqual({ at: '2026-12-01T09:02:00.000Z', kind: 'received' });
+    expect(documentListDate({ email, createdAt })).toEqual({ at: '2026-12-01T09:00:00.000Z', kind: 'sent' });
+    expect(documentListDate({ email: { ...email, date: null }, createdAt })).toEqual({ at: createdAt, kind: 'added' });
+    expect(documentListDate({ email: null, createdAt: null })).toEqual({ at: null, kind: 'added' });
+  });
+});
+
 describe('emailDocumentOps', () => {
   it('mail = dokument „E-mail” z nagłówkami, odbiorcy grup są rozwinięci, plik .eml jako wersja', async () => {
     const parsed = await parse(mail({ id: 'm1@x', date: 'Tue, 01 Dec 2026 10:00:00 +0100' }));
@@ -102,6 +142,7 @@ describe('emailDocumentOps', () => {
       to: ['Jan Kowalski <jan@example.com>', 'Ola <ola@example.com>', 'Piotr <piotr@example.com>'],
       cc: [],
       date: '2026-12-01T09:00:00.000Z',
+      received: null,
       subject: 'Odbiór robót',
       messageId: 'm1@x',
       inReplyTo: null,

@@ -98,8 +98,14 @@ export function EmailSection({ doc, docs, onOpen }: { doc: DocItem; docs: Docume
             <dd className="min-w-0 break-words">{meta.cc.join(", ")}</dd>
           </>
         ) : null}
-        <dt className="text-[var(--muted)]">Data</dt>
-        <dd>{meta.date ? dateTime(meta.date) : "—"}</dd>
+        <dt className="text-[var(--muted)]">Wysłano</dt>
+        <dd data-testid="email-sent">{meta.date ? dateTime(meta.date) : "—"}</dd>
+        {meta.received ? (
+          <>
+            <dt className="text-[var(--muted)]">Odebrano</dt>
+            <dd data-testid="email-received">{dateTime(meta.received)}</dd>
+          </>
+        ) : null}
         {meta.subject && meta.subject !== doc.title ? (
           <>
             <dt className="text-[var(--muted)]">Temat</dt>

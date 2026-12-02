@@ -9,7 +9,9 @@ import {
   collaboratorBadgeColors,
   columnDate,
   createDocumentOps,
+  DOCUMENT_DATE_KIND,
   DOCUMENT_STATUS,
+  documentListDate,
   documentPatchOps,
   duplicateVersion,
   fileProblem,
@@ -235,9 +237,11 @@ export function useDocAuthors(data: AppData, workspaceId: string | null): (accou
   return (accountId) => accountPerson(accountId, ctx);
 }
 
-/** Data dodania: „1 gru” / „1 gru 2025” w strefie użytkownika; przed wysłaniem — „teraz”. */
-export function docAddedLabel(createdAt: string | null, today: string, timeZone?: string): string {
-  return createdAt ? columnDate(localDateTimeAt(createdAt, timeZone).slice(0, 10), today) : 'teraz';
+/** Data na liście (`documentListDate`: mail — odebrania / wysłania, inne — dodania): „1 gru” / „1 gru 2025” w strefie użytkownika; przed wysłaniem — „teraz”. */
+export function docDateLabel(doc: DocItem, today: string, timeZone?: string): { text: string; spoken: string } {
+  const { at, kind } = documentListDate(doc);
+  const text = at ? columnDate(localDateTimeAt(at, timeZone).slice(0, 10), today) : 'teraz';
+  return { text, spoken: `${DOCUMENT_DATE_KIND[kind].toLowerCase()} ${text}` };
 }
 
 /** Wiersz dokumentu: ikona rodzaju, tytuł ze znaczkiem autora, sygnatura, status, ważność, data dodania. */
@@ -266,14 +270,14 @@ export function DocRow({
 }) {
   const p = usePalette();
   const badge = author ? collaboratorBadgeColors(author, p.bg, p.fg) : null;
-  const added = docAddedLabel(doc.createdAt, today, timeZone);
+  const added = docDateLabel(doc, today, timeZone);
   const expired = doc.validUntil !== null && doc.validUntil < today;
   const info = [doc.number, hint, doc.validUntil ? `ważny do ${shortDate(doc.validUntil)}` : null].filter(Boolean).join(' · ');
   return (
     <Pressable
       accessibilityRole={checked === undefined ? 'button' : 'checkbox'}
       accessibilityState={checked === undefined ? undefined : { checked }}
-      accessibilityLabel={`${doc.title}, ${DOCUMENT_STATUS[doc.status]}${author ? `, autor: ${author.name}` : ''}, dodano ${added}`}
+      accessibilityLabel={`${doc.title}, ${DOCUMENT_STATUS[doc.status]}${author ? `, autor: ${author.name}` : ''}, ${added.spoken}`}
       onPress={onPress ?? (() => openDocument(doc.id))}
       onLongPress={onLongPress}
       style={({ pressed }) => [styles.row, { borderColor: p.border, backgroundColor: pressed ? p.border : checked ? p.selected : 'transparent' }]}
@@ -296,7 +300,7 @@ export function DocRow({
           {info ? <Text style={{ color: expired ? p.bad : p.muted, fontSize: 12 }}>{info}</Text> : null}
         </View>
       </View>
-      <Text style={{ color: p.muted, fontSize: 12 }}>{added}</Text>
+      <Text style={{ color: p.muted, fontSize: 12 }}>{added.text}</Text>
       {right ?? <Text style={{ color: p.muted, fontSize: 18 }}>›</Text>}
     </Pressable>
   );

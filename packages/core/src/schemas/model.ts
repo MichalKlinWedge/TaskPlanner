@@ -502,6 +502,8 @@ export const EmailMeta = z.object({
   to: z.array(z.string().max(500)).max(200),
   cc: z.array(z.string().max(500)).max(200),
   date: Instant.nullable(),
+  /** Odebranie: data z najnowszego nagłówka `Received` (brak w mailach zaimportowanych przed jej dodaniem). */
+  received: Instant.nullable().optional(),
   subject: z.string().max(1000),
   messageId: z.string().max(1000).nullable(),
   inReplyTo: z.string().max(1000).nullable(),
