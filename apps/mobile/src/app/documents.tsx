@@ -4,6 +4,8 @@
  * ścieżka folderu, podfoldery i dokumenty. W folderze: 📷 zdjęcie i 📎 pliki jako nowe dokumenty (`.eml` = import
  * maili z wątkiem i załącznikami), nowy folder, notatka, link i „Wymagany” (zaślepka bez pliku); folder
  * przestrzeni — zmiana nazwy, przeniesienie, kosz. Wszystko działa offline (lokalna baza + kolejka plików).
+ * Przytrzymanie dokumentu włącza zaznaczanie (stuknięcie zaznacza / odznacza, „wstecz” kończy) z paskiem zmian
+ * grupowych `components/document-bulk.tsx` (status, powiązanie z zadaniem, termin, ważność, przeniesienie, kosz).
  * Parametry: `ws` (przestrzeń), `folder` (id folderu, też folderu projektu `projectFolderId`), `smart`.
  */
 import {
@@ -30,10 +32,11 @@ import {
   type TaskOp,
 } from '@taskplanner/core';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { BackHandler, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { confirm, useTaskActions } from '@/components/actions';
+import { DocumentBulkBar } from '@/components/document-bulk';
 import { DocRow, openDocument, pickFiles, takePhoto, useDocAuthors, useDocumentActions } from '@/components/documents';
 import { pickOption } from '@/components/pickers';
 import { Button, Chip, Row, Screen, usePalette } from '@/components/ui';
@@ -102,6 +105,25 @@ export default function DocumentsScreen() {
   const title = smart ? SMART.find((s) => s.id === smart)!.label : (node?.name ?? 'Dokumenty');
   const counts = new Map(SMART.map((s) => [s.id, smartFolderDocs(s.id, docs.documents, today).length]));
   const spaces = data.workspaces;
+
+  // Zaznaczanie (`null` = wyłączone); tylko dokumenty widoczne na liście.
+  const [picked, setPicked] = useState<ReadonlySet<string> | null>(null);
+  const selected = picked ? shown.filter((d) => picked.has(d.id)) : [];
+  const toggle = (id: string) => {
+    const next = new Set(selected.map((d) => d.id));
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setPicked(next.size ? next : null);
+  };
+  const selecting = picked !== null;
+  useEffect(() => {
+    if (!selecting) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      setPicked(null);
+      return true;
+    });
+    return () => sub.remove();
+  }, [selecting]);
 
   const go = (next: { folder?: string; smart?: SmartFolder }) => router.push({ pathname: '/documents', params: { ws: workspaceId ?? undefined, ...next } });
   const startAdding = (kind: Adding) => {
@@ -281,6 +303,21 @@ export default function DocumentsScreen() {
         </View>
       ) : null}
 
+      {selecting && workspaceId ? (
+        <DocumentBulkBar
+          selected={selected}
+          total={shown.length}
+          workspaceId={workspaceId}
+          tree={tree}
+          canEdit={actions.canEdit}
+          moveDocs={actions.moveDocs}
+          onSelectAll={() => setPicked(new Set(shown.map((d) => d.id)))}
+          onClear={() => setPicked(null)}
+        />
+      ) : shown.length > 1 ? (
+        <Text style={{ color: p.muted, fontSize: 12 }}>Przytrzymaj dokument, żeby zaznaczyć kilka i zmienić je naraz.</Text>
+      ) : null}
+
       <View style={[styles.list, { borderColor: p.border, backgroundColor: p.card }]}>
         {subfolders.map((f) => (
           <Pressable
@@ -300,7 +337,18 @@ export default function DocumentsScreen() {
           </Pressable>
         ))}
         {shown.map((d) => (
-          <DocRow key={d.id} doc={d} today={today} author={authorOf(d.createdBy)} timeZone={data.settings.timeZone} hint={searching || smart ? folderPath(tree, d.folderId).map((n) => n.name).join(' / ') : undefined} />
+          <DocRow
+            key={d.id}
+            doc={d}
+            today={today}
+            author={authorOf(d.createdBy)}
+            timeZone={data.settings.timeZone}
+            hint={searching || smart ? folderPath(tree, d.folderId).map((n) => n.name).join(' / ') : undefined}
+            checked={selecting ? picked.has(d.id) : undefined}
+            onPress={selecting ? () => toggle(d.id) : undefined}
+            onLongPress={() => toggle(d.id)}
+            right={selecting ? <View /> : undefined}
+          />
         ))}
         {!subfolders.length && !shown.length ? (
           <Text style={{ color: p.muted, textAlign: 'center', padding: 24 }}>

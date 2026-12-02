@@ -248,6 +248,8 @@ export function DocRow({
   author,
   timeZone,
   onPress,
+  onLongPress,
+  checked,
   right,
 }: {
   doc: DocItem;
@@ -256,6 +258,10 @@ export function DocRow({
   author?: AccountPerson;
   timeZone?: string;
   onPress?: () => void;
+  /** Przytrzymanie — zaznaczanie do zmian grupowych. */
+  onLongPress?: () => void;
+  /** Zaznaczony (tryb zaznaczania: `true` / `false`; poza nim `undefined`). */
+  checked?: boolean;
   right?: React.ReactNode;
 }) {
   const p = usePalette();
@@ -265,11 +271,14 @@ export function DocRow({
   const info = [doc.number, hint, doc.validUntil ? `ważny do ${shortDate(doc.validUntil)}` : null].filter(Boolean).join(' · ');
   return (
     <Pressable
-      accessibilityRole="button"
+      accessibilityRole={checked === undefined ? 'button' : 'checkbox'}
+      accessibilityState={checked === undefined ? undefined : { checked }}
       accessibilityLabel={`${doc.title}, ${DOCUMENT_STATUS[doc.status]}${author ? `, autor: ${author.name}` : ''}, dodano ${added}`}
       onPress={onPress ?? (() => openDocument(doc.id))}
-      style={({ pressed }) => [styles.row, { borderColor: p.border, backgroundColor: pressed ? p.border : 'transparent' }]}
+      onLongPress={onLongPress}
+      style={({ pressed }) => [styles.row, { borderColor: p.border, backgroundColor: pressed ? p.border : checked ? p.selected : 'transparent' }]}
     >
+      {checked !== undefined ? <Text style={{ color: checked ? p.accent : p.muted, fontSize: 20 }}>{checked ? '☑' : '☐'}</Text> : null}
       <Text style={{ fontSize: 18 }}>{DOC_ICON[doc.kind]}</Text>
       <View style={{ flex: 1, gap: 2 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>

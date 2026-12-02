@@ -8,7 +8,9 @@
  * pliki z systemu na folder (nowe dokumenty) albo na dokument (nowa wersja), dokumenty i foldery na
  * folder w drzewie (przeniesienie). Dostęp: folder projektu jak lista (`listEditable`), folder
  * przestrzeni jak rola w przestrzeni. Pliki `.eml` (przeciągnięte albo „✉️ Maile”) to import maili
- * (`lib/email-import.ts`); w panelu mail, relacje i historia — `document-extras.tsx`.
+ * (`lib/email-import.ts`); w panelu mail, relacje i historia — `document-extras.tsx`. Zaznaczenie (pole wyboru,
+ * Ctrl+klik, Shift+klik = zakres, Esc czyści) otwiera pasek zmian grupowych `document-bulk.tsx`; przeciągnięcie
+ * zaznaczonego wiersza przenosi wszystkie zaznaczone.
  */
 import {
   DOCUMENT_STATUS_HINT,
@@ -45,7 +47,7 @@ import {
   type SmartFolder,
   type TaskOp,
 } from "@taskplanner/core";
-import { useMemo, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type MouseEvent, type ReactNode } from "react";
 
 import { useDocuments, type DocumentsData } from "@/lib/documents";
 import { isEmailFile, prepareEmailImport } from "@/lib/email-import";
@@ -55,6 +57,7 @@ import { useWorkspaceMembers } from "@/lib/sharing";
 
 import { useAppEnv } from "./app-env";
 import { useAttachments } from "./attachments";
+import { DocumentBulkBar } from "./document-bulk";
 import { KIND_ICON, StatusChip, useDocTree, useDocumentActions } from "./document-panel";
 import { personBadgeStyle } from "./people-badges";
 import { useTaskActions } from "./task-item";
@@ -184,6 +187,37 @@ function DocumentsScreen({ id, workspaceId, docs, picker }: { id?: string; works
   const folderEditable = node ? canEdit(node.listId) : !smart && canEdit(null);
   const shown: DocItem[] = query.trim() ? searchDocs(docs.documents, query) : smart ? smartFolderDocs(smart, docs.documents, today) : node ? folderDocs(docs.documents, node.id) : [];
   const subfolders = query.trim() || smart ? [] : node ? node.children : tree;
+
+  // Zaznaczenie: tylko w bieżącym folderze / widoku (zmiana folderu czyści) i tylko widoczne dokumenty.
+  const [selection, setSelection] = useState<{ at: string; ids: ReadonlySet<string> }>({ at: id ?? "", ids: new Set() });
+  const anchor = useRef<string | null>(null);
+  const picked = selection.at === (id ?? "") ? selection.ids : new Set<string>();
+  const selected = shown.filter((d) => picked.has(d.id));
+  const setPicked = (ids: ReadonlySet<string>) => setSelection({ at: id ?? "", ids });
+  const clearSelection = () => setPicked(new Set());
+  const select = (docId: string, e: { shiftKey: boolean }) => {
+    const next = new Set(selected.map((d) => d.id));
+    const from = anchor.current ? shown.findIndex((d) => d.id === anchor.current) : -1;
+    const to = shown.findIndex((d) => d.id === docId);
+    if (e.shiftKey && from >= 0 && to >= 0) {
+      for (const d of shown.slice(Math.min(from, to), Math.max(from, to) + 1)) next.add(d.id);
+    } else {
+      if (next.has(docId)) next.delete(docId);
+      else next.add(docId);
+      anchor.current = docId;
+    }
+    setPicked(next);
+  };
+  const hasSelection = selected.length > 0;
+  useEffect(() => {
+    if (!hasSelection) return;
+    const onKey = (event: KeyboardEvent) => {
+      const el = event.target as HTMLElement | null;
+      if (event.key === "Escape" && !(el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName)))) setSelection((s) => ({ ...s, ids: new Set() }));
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [hasSelection]);
 
   // ── Akcje ──────────────────────────────────────────────────────────────────────────────────
 
@@ -468,10 +502,25 @@ function DocumentsScreen({ id, workspaceId, docs, picker }: { id?: string; works
                   ))}
                 </ul>
               ) : null}
+              {hasSelection ? <DocumentBulkBar selected={selected} workspaceId={workspaceId} tree={tree} canEdit={canEdit} moveDocs={moveDocs} onClear={clearSelection} /> : null}
               {shown.length ? (
                 <ul className="flex flex-col divide-y divide-[var(--line)] rounded-md border border-[var(--line)]" aria-label="Dokumenty">
-                  <li className="flex items-center gap-2 px-2 py-1 text-xs text-[var(--muted)]" aria-hidden>
-                    <span className="flex-1">Nazwa</span>
+                  <li className="flex items-center gap-2 px-2 py-1 text-xs text-[var(--muted)]">
+                    <input
+                      type="checkbox"
+                      className={COL_CHECK}
+                      checked={selected.length === shown.length}
+                      ref={(el) => {
+                        if (el) el.indeterminate = hasSelection && selected.length < shown.length;
+                      }}
+                      onChange={(e) => setPicked(e.target.checked ? new Set(shown.map((d) => d.id)) : new Set())}
+                      aria-label="Zaznacz wszystkie dokumenty"
+                      title="Zaznacz wszystkie (zmiany grupowe)"
+                      data-testid="doc-select-all"
+                    />
+                    <span className="flex-1" aria-hidden>
+                      Nazwa
+                    </span>
                     <span className={COL_TASKS}>Zadania</span>
                     <span className={COL_ADDED}>Dodano</span>
                     <span className={COL_VERSIONS} />
@@ -483,11 +532,19 @@ function DocumentsScreen({ id, workspaceId, docs, picker }: { id?: string; works
                       doc={d}
                       versions={docs.versions}
                       selected={d.id === openDocumentId}
+                      checked={picked.has(d.id)}
+                      dragIds={picked.has(d.id) ? selected.filter((s) => canEdit(s.listId)).map((s) => s.id) : [d.id]}
+                      onCheck={(e) => select(d.id, e)}
                       author={authorOf(d.createdBy)}
                       tasks={taskCounts.get(d.id)}
                       folder={smart || query.trim() ? (findNode(tree, d.folderId)?.name ?? "") : null}
                       draggable={canEdit(d.listId)}
-                      onOpen={() => openDocument(d.id)}
+                      onOpen={(e) => {
+                        if (e.ctrlKey || e.metaKey || e.shiftKey) {
+                          e.preventDefault();
+                          select(d.id, e);
+                        } else openDocument(d.id);
+                      }}
                       onDropFiles={(files) => void addVersions(d, files)}
                     />
                   ))}
@@ -639,6 +696,7 @@ function useAuthors(workspaceId: string): (accountId: string | null) => AccountP
 }
 
 /** Kolumny listy dokumentów — stałe szerokości, żeby wartości stały jedna pod drugą. */
+const COL_CHECK = "h-4 w-4 shrink-0 cursor-pointer accent-[var(--accent)]";
 const COL_TASKS = "w-16 shrink-0 text-right tabular-nums";
 const COL_ADDED = "w-20 shrink-0 text-right tabular-nums";
 const COL_VERSIONS = "w-8 shrink-0 text-right tabular-nums";
@@ -677,21 +735,29 @@ function DocRow({
   doc,
   versions,
   selected,
+  checked,
+  dragIds,
   author,
   tasks,
   folder,
   draggable,
+  onCheck,
   onOpen,
   onDropFiles,
 }: {
   doc: DocItem;
   versions: readonly DocVersion[];
   selected: boolean;
+  /** Zaznaczony do zmian grupowych. */
+  checked: boolean;
+  /** Przeciągane razem z tym wierszem (zaznaczone, które wolno przenieść). */
+  dragIds: readonly string[];
   author: AccountPerson;
   tasks: { total: number; open: number } | undefined;
   folder: string | null;
   draggable: boolean;
-  onOpen: () => void;
+  onCheck: (e: { shiftKey: boolean }) => void;
+  onOpen: (e: MouseEvent) => void;
   onDropFiles: (files: File[]) => void;
 }) {
   const { today, timeZone } = useAppEnv();
@@ -703,10 +769,10 @@ function DocRow({
   return (
     <li
       data-document-id={doc.id}
-      className={`flex cursor-pointer items-center gap-2 px-2 py-1.5 text-sm hover:bg-[var(--hover)] ${selected ? "bg-[var(--hover)]" : ""} ${over ? "outline-2 outline-dashed outline-[var(--accent)]" : ""}`}
+      className={`flex cursor-pointer items-center gap-2 px-2 py-1.5 text-sm hover:bg-[var(--hover)] ${selected || checked ? "bg-[var(--hover)]" : ""} ${over ? "outline-2 outline-dashed outline-[var(--accent)]" : ""}`}
       draggable={draggable}
       onDragStart={(e) => {
-        e.dataTransfer.setData(DOCS_MIME, JSON.stringify([doc.id]));
+        e.dataTransfer.setData(DOCS_MIME, JSON.stringify(dragIds.length ? dragIds : [doc.id]));
         e.dataTransfer.effectAllowed = "move";
       }}
       onDragOver={(e) => {
@@ -725,9 +791,28 @@ function DocRow({
       }}
       onClick={onOpen}
     >
+      <input
+        type="checkbox"
+        className={COL_CHECK}
+        checked={checked}
+        onClick={(e) => {
+          e.stopPropagation();
+          onCheck(e);
+        }}
+        onChange={() => undefined}
+        aria-label={`Zaznacz „${doc.title}”`}
+        data-testid="document-check"
+      />
       <span aria-hidden>{KIND_ICON[doc.kind]}</span>
       <span className="flex min-w-0 flex-1 items-center gap-1.5">
-        <button type="button" className="min-w-0 truncate text-left" onClick={onOpen}>
+        <button
+          type="button"
+          className="min-w-0 truncate text-left"
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpen(e);
+          }}
+        >
           {doc.title}
           {doc.number ? <span className="ml-2 text-xs text-[var(--muted)]">{doc.number}</span> : null}
           {folder ? <span className="ml-2 text-xs text-[var(--muted)]">· {folder}</span> : null}
