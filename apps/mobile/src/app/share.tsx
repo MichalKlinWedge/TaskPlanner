@@ -4,6 +4,7 @@
  * Link trafia do zadania jako załącznik i `source` (`withLinkOps`, jak Web Share Target na webie);
  * zadanie z samym adresem w tytule dostaje tytuł strony z `link-preview` — offline po synchronizacji.
  * Po dodaniu udostępnionego: „Gotowe” wraca do aplikacji, z której przyszło (bez ponownej klawiatury).
+ * Udostępnione pliki (PDF, `.eml`, zdjęcia) idą do dokumentów projektu (`ShareFiles`, M23 D4).
  */
 import { sharedText } from '@taskplanner/core';
 import { router } from 'expo-router';
@@ -12,6 +13,8 @@ import { useState } from 'react';
 import { BackHandler, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { QuickAddField } from '@/components/quick-add-field';
+import { ShareFiles } from '@/components/share-files';
+import type { PickedFile } from '@/components/documents';
 import { Button, usePalette } from '@/components/ui';
 
 export default function ShareScreen() {
@@ -22,6 +25,19 @@ export default function ShareScreen() {
   // Po dodaniu udostępnionego linku pole się nie montuje od nowa z klawiaturą — użytkownik zwykle chce wrócić do przeglądarki.
   const [done, setDone] = useState(false);
   const shared = hasShareIntent ? sharedText({ title: shareIntent.meta?.title, text: shareIntent.text, url: shareIntent.webUrl }) : null;
+  // Pliki zostają po `resetShareIntent` (ekran wyniku po dodaniu); nowe udostępnienie je podmienia.
+  const [kept, setKept] = useState<{ from: unknown; files: PickedFile[] } | null>(null);
+  const incoming = hasShareIntent ? shareIntent.files : null;
+  if (incoming?.length && kept?.from !== incoming) setKept({ from: incoming, files: incoming.map((f) => ({ uri: f.path, name: f.fileName, mime: f.mimeType, size: f.size ?? undefined })) });
+  const files = kept?.files ?? null;
+
+  if (files) {
+    return (
+      <ScrollView style={{ backgroundColor: p.bg }} contentContainerStyle={styles.wrap} keyboardShouldPersistTaps="handled">
+        <ShareFiles key={files.map((f) => f.uri).join('|')} files={files} onDone={resetShareIntent} />
+      </ScrollView>
+    );
+  }
 
   return (
     <ScrollView style={{ backgroundColor: p.bg }} contentContainerStyle={styles.wrap} keyboardShouldPersistTaps="handled">

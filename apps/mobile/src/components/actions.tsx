@@ -14,6 +14,7 @@ import { applyOps } from '@/lib/headless';
 import { perfStart } from '@/lib/perf';
 import { mutate, onRejectedOps } from '@/lib/sync';
 
+import { confirmDocGate } from './doc-gate';
 import { usePalette } from './ui';
 
 /** „Cofnij”: operacje na zadaniach albo własna funkcja (np. przywrócenie wpisu w dzwonku). */
@@ -154,6 +155,14 @@ export function TaskActionsProvider({ children }: { children: ReactNode }) {
             result.undo.push(...done.undo);
           }
         }
+        // M23: brakujący dokument — „Otwórz zadanie” / „Ukończ mimo to” (pominięcie w tym samym „Cofnij”).
+        const completing = [task, ...(task.recurrence ? [] : tasksRef.current.filter((t) => result.ops.some((o) => o.table === 'tasks' && o.id === t.id && t.id !== task.id)))];
+        const gate = await confirmDocGate(completing, now);
+        if (!gate || gate.skip.has(task.id)) return;
+        // „Tylko bez braków” (rodzic z podzadaniami): podzadania z brakami zostają otwarte.
+        if (gate.skip.size) result.ops = result.ops.filter((o) => !(o.table === 'tasks' && gate.skip.has(o.id)));
+        result.ops.push(...gate.waive.ops);
+        result.undo.push(...gate.waive.undo);
         await applyOps(result.ops);
         void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
         const today = localDateAt(now, timeZone);
@@ -194,8 +203,22 @@ export function TaskActionsProvider({ children }: { children: ReactNode }) {
       const chosen = all.filter((t) => selected.has(t.id));
       if (!chosen.length) return;
       const now = new Date();
-      const { ops, undo } = bulkTaskOps(chosen, all, action, { today: localDateAt(now, timeZone), now, timeZone, tagScope: { userId: data.userId, tags: data.tags } });
-      if (!ops.length || (action.kind === 'assignee' && ops.length === (action.prepare?.length ?? 0))) return show('Nic do zmiany.');
+      // M23: ukończenie zaznaczonych z brakującymi dokumentami — jedno pytanie na całe zaznaczenie.
+      let waive: { ops: TaskOp[]; undo: TaskOp[] } = { ops: [], undo: [] };
+      if (action.kind === 'complete') {
+        const gate = await confirmDocGate(chosen.filter(isOpen), now);
+        if (!gate) return;
+        waive = gate.waive;
+        if (gate.skip.size) {
+          const rest = chosen.filter((t) => !gate.skip.has(t.id));
+          if (!rest.length) return show('Nic do ukończenia — wszystkie zaznaczone czekają na dokumenty.');
+          chosen.splice(0, chosen.length, ...rest);
+        }
+      }
+      const bulked = bulkTaskOps(chosen, all, action, { today: localDateAt(now, timeZone), now, timeZone, tagScope: { userId: data.userId, tags: data.tags } });
+      const ops = [...bulked.ops, ...waive.ops];
+      const undo = [...bulked.undo, ...waive.undo];
+      if (!bulked.ops.length || (action.kind === 'assignee' && bulked.ops.length === (action.prepare?.length ?? 0))) return show('Nic do zmiany.');
       if (action.kind === 'delete' && !(await confirmTrash(chosen.map((t) => t.title), ops.length - chosen.length))) return;
       await run(ops, { text: `${BULK_TEXT[action.kind]}: ${plural(chosen.length, TASKS)}`, undo });
     },

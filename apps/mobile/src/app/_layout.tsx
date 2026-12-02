@@ -307,6 +307,8 @@ export default function RootLayout() {
             <Stack.Screen name="workspaces" options={{ title: 'Przestrzenie i listy' }} />
             <Stack.Screen name="workspace/[id]" options={{ title: 'Przestrzeń' }} />
             <Stack.Screen name="collaborators" options={{ title: 'Współpracownicy' }} />
+            <Stack.Screen name="documents" options={{ title: 'Dokumenty' }} />
+            <Stack.Screen name="document/[id]" options={{ title: 'Dokument' }} />
             <Stack.Screen name="onboarding" options={{ title: 'Witaj w Task Planner', headerBackVisible: false, gestureEnabled: false }} />
             <Stack.Screen name="auth-callback" options={{ title: 'Logowanie' }} />
             <Stack.Screen name="settings" options={{ title: 'Ustawienia' }} />

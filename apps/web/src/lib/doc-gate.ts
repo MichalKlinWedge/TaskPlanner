@@ -5,8 +5,8 @@
  * statusu. Braki liczy core `documentGate` z lokalnej bazy; „Ukończ mimo to” dokłada `waiveOps` do
  * operacji ukończenia (jedno „Cofnij”), „Otwórz zadanie” otwiera panel z sekcją „Dokumenty”.
  */
-import { docGateCounts, docGateQuestion, documentGate, documentFromRow, taskDocumentFromRow, waiveOps, type DocGateItem, type DocOps } from "@taskplanner/core";
-import type { TabStore } from "@taskplanner/sync";
+import { docGateQuestion, waiveOps, type DocGateItem, type DocOps } from "@taskplanner/core";
+import { DOC_GATE_SQL, docGateCountsFrom, readDocGate as readGate, type TabStore } from "@taskplanner/sync";
 import { createContext, createElement, useContext, useMemo, type ReactNode } from "react";
 
 import { chooseOption } from "@/components/app/choice-dialog";
@@ -16,30 +16,10 @@ import { requestOpenTask } from "./notifications";
 
 type Row = Record<string, string | number | null>;
 
-/** Powiązania „wymaga” bez pominięcia + ich dokumenty (kolumny dokumentu z przedrostkiem `doc_`). */
-const GATE_SQL = `select td.id, td.task_id, td.document_id, td.role, td.required_status, td.waived_at, td.deleted_at,
-    d.id as doc_id, d.title as doc_title, d.status as doc_status, d.folder_id as doc_folder_id, d.deleted_at as doc_deleted_at, d.scope_id as doc_scope_id
-  from task_documents td join documents d on d.id = td.document_id
-  where td.deleted_at is null and td.role = 'requires' and td.waived_at is null`;
-
-function gateData(rows: readonly Row[]) {
-  const links = rows.map(taskDocumentFromRow);
-  const docs = new Map(
-    rows.map((r) => {
-      const doc = documentFromRow({ id: r.doc_id, title: r.doc_title, status: r.doc_status, folder_id: r.doc_folder_id, deleted_at: r.doc_deleted_at, scope_id: r.doc_scope_id });
-      return [doc.id, doc] as const;
-    }),
-  );
-  return { links, docs };
-}
-
 /** Liczba brakujących dokumentów na zadanie (znacznik 📄 w wierszach) — odświeżana po zmianie powiązań i dokumentów. */
 export function useDocGateCounts(store: TabStore | null): Map<string, number> {
-  const { rows } = useLocalQuery<Row>(store, GATE_SQL, [], ["task_documents", "documents"]);
-  return useMemo(() => {
-    const { links, docs } = gateData(rows);
-    return docGateCounts(links, docs);
-  }, [rows]);
+  const { rows } = useLocalQuery<Row>(store, DOC_GATE_SQL, [], ["task_documents", "documents"]);
+  return useMemo(() => docGateCountsFrom(rows), [rows]);
 }
 
 const DocGatesContext = createContext<ReadonlyMap<string, number>>(new Map());
@@ -51,18 +31,8 @@ export function DocGatesProvider({ store, children }: { store: TabStore; childre
 
 export const useDocGates = (): ReadonlyMap<string, number> => useContext(DocGatesContext);
 
-/** Braki podanych zadań prosto z lokalnej bazy (w chwili ukończenia). */
-export async function readDocGate(store: TabStore, taskIds: readonly string[]): Promise<Map<string, DocGateItem[]>> {
-  const out = new Map<string, DocGateItem[]>();
-  if (!taskIds.length) return out;
-  const rows = await store.query<Row>(`${GATE_SQL} and td.task_id in (${taskIds.map(() => "?").join(", ")})`, [...taskIds]);
-  const { links, docs } = gateData(rows);
-  for (const id of taskIds) {
-    const items = documentGate(id, links, docs);
-    if (items.length) out.set(id, items);
-  }
-  return out;
-}
+/** Braki podanych zadań prosto z lokalnej bazy (w chwili ukończenia; zapytanie wspólne z telefonem — `@taskplanner/sync`). */
+export const readDocGate = (store: TabStore, taskIds: readonly string[]): Promise<Map<string, DocGateItem[]>> => readGate((sql, params) => store.query(sql, params), taskIds);
 
 export interface DocGateDecision {
   /** „Ukończ mimo to” — dołożyć do operacji ukończenia (i do „Cofnij”). */

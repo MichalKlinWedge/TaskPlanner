@@ -27,6 +27,7 @@ import {
   removeBoardColumnOps,
   renameBoardColumnOps,
   SMART_VIEW,
+  isOpen,
   smartBoard,
   smartSortDefault,
   smartSortOptions,
@@ -54,6 +55,7 @@ import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanima
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTaskActions } from '@/components/actions';
+import { confirmDocGate } from '@/components/doc-gate';
 import { ExportChip } from '@/components/export-button';
 import { FilterBar } from '@/components/filter-bar';
 import { WorkspaceSwitcher } from '@/components/header';
@@ -302,8 +304,14 @@ export default function BoardScreen() {
   const dropCard = (task: ViewTask, from: BoardColumn, target: BoardColumn, index: number) => {
     if (by === 'tag' && target.key !== from.key && target.key !== 'none' && task.tagIds.includes(target.key)) return notify('Zadanie ma już ten tag.');
     if (target.fixed && target.key !== from.key) return notify(`Na kolumnę „${target.label}” nie da się przenieść — wybierz dzień.`);
-    const { ops, undo } = boardDropOps(task, data.tasks, by, from.key, target.key, target.tasks, index, { today, now: new Date(), timeZone: ctx.timeZone, sorted });
-    void run(ops, target.key === from.key ? undefined : { text: `„${task.title}” → ${target.label}`, undo });
+    const now = new Date();
+    const { ops, undo } = boardDropOps(task, data.tasks, by, from.key, target.key, target.tasks, index, { today, now, timeZone: ctx.timeZone, sorted });
+    // M23: upuszczenie na „Gotowe” zadania z brakującym dokumentem — pytanie jak przy „Ukończ”.
+    const completes = isOpen(task) && ops.some((o) => o.table === 'tasks' && o.id === task.id && o.patch.status === 'done');
+    void (completes ? confirmDocGate([task], now) : Promise.resolve({ waive: { ops: [], undo: [] } })).then((gate) => {
+      if (!gate) return;
+      void run([...ops, ...gate.waive.ops], target.key === from.key ? undefined : { text: `„${task.title}” → ${target.label}`, undo: [...undo, ...gate.waive.undo] });
+    });
   };
 
   // ── Przeciąganie karty ──────────────────────────────────────────────────────────────────────

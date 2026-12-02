@@ -105,6 +105,18 @@ Przed testem: drugie konto we wspólnej przestrzeni (web), na telefonie Konto i 
 4. Dotknięcie powiadomienia w zasobniku → otwiera się zadanie, wpis przeczytany. Przeczytanie na webie → powiadomienie znika z zasobnika przy następnej synchronizacji.
 5. Cisza nocna obejmująca teraz → w zasobniku nic, dzwonek dalej liczy. Pierwsze uruchomienie nowej wersji → starsze nieprzeczytane bez zalewu powiadomień.
 
+## E16. Dokumenty projektu (M23, D4)
+
+Przed testem: **nowy APK** (filtry udostępniania plików w `app.json`); projekt z zadaniem „wymaga” dokumentu „Protokół odbioru” w statusie „Wymagany” (web, sekcja „Dokumenty” w panelu zadania); kilka plików `.eml` (UTF-8, ISO-8859-2, Windows-1250) i PDF na telefonie.
+
+1. Przeglądaj → „Dokumenty”: chipy przestrzeni, foldery projektów, „❗ Brakujące” pokazuje protokół; wyszukiwarka po nazwie i sygnaturze (bez polskich znaków). Lista projektu → „📄 Dokumenty” otwiera folder projektu.
+2. Ekran zadania → sekcja „Dokumenty”: „⚠ Protokół odbioru”, „wymaga: gotowy”; „+ Powiąż” (rola + wyszukiwarka), „+ Nowy” (zaślepka w folderze projektu), ✕ z „Cofnij”.
+3. Kółko / „Ukończ” zadania → pytanie „Ukończyć …? Brakuje dokumentu …”: „Otwórz zadanie” nic nie kończy; „Ukończ mimo to” kończy, w sekcji „ukończono bez niego · cofnij”, „Cofnij” w dymku cofa oba. To samo z zaznaczenia (✓ Ukończ), statusu „Gotowe”, tablicy („→ Gotowe”), przeglądu dnia.
+4. Widżet „Dziś” / „Ukończ” z przypomnienia przy zadaniu z brakiem → zadanie zostaje otwarte, powiadomienie „Nie ukończono …”, dotknięcie otwiera zadanie.
+5. **Kryterium odbioru:** tryb samolotowy → dokument „Protokół odbioru” → „📷 Podpisany → Gotowy” → zdjęcie; status „Gotowy”, wersja „⏳ czeka na wysłanie”. Wyłączyć tryb samolotowy → wersja wysłana (web: podgląd zdjęcia). Na webie „Ukończ” zadania → kończy się bez pytania.
+6. Dokument: podgląd wersji (PDF / zdjęcie w aplikacji systemowej), przytrzymanie → „Udostępnij”, „Ustaw jako bieżącą”, „Usuń wersję”; dokument „Gotowy” + „📎 Plik” → pytanie o ponowne otwarcie; ten sam plik drugi raz → „to ten sam plik co wersja N”.
+7. Gmail → załącznik `.eml` → Udostępnij → Task Planner → folder → „Dodaj”: dokument maila z poprawnymi polskimi znakami (temat, treść, „Pokaż całą wiadomość”), załączniki jako osobne dokumenty, wątek; ponownie ten sam mail → „Nic nowego (1 mail już był)”. PDF z innej aplikacji → „Nowa wersja dokumentu…” + „Oznacz jako Gotowy”.
+
 ## Wyniki
 
 | Scenariusz | Data | Wynik | Uwagi |

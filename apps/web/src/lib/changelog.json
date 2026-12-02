@@ -1,4 +1,5 @@
 [
+  {"version":"0.52.5.0","kind":"w","date":"2026-12-02","title":"Dokumenty na telefonie: foldery, dokument z wersjami (zdjęcie, plik, „Podpisany → Gotowy”), maile .eml z polskimi znakami, sekcja w zadaniu, udostępnianie plików i pytanie o brakujące dokumenty przy „Ukończ”"},
   {"version":"0.52.4.0","kind":"w","date":"2026-12-01","title":"Dokumenty: w panelu dokumentu „+ Nowe” dodaje zadanie do projektu dokumentu (szybkie dodawanie) od razu powiązane w wybranej roli"},
   {"version":"0.52.3.2","kind":"z","date":"2026-12-01","title":"Zadania: klik w podzadanie w panelu zadania tylko je otwiera — nie zaznacza go i nie pokazuje paska akcji grupowych"},
   {"version":"0.52.3.1","kind":"z","date":"2026-12-01","title":"Dokumenty: klik w zadanie w „Powiązanych zadaniach” tylko je otwiera — nie zaznacza go i nie pokazuje paska akcji grupowych"},

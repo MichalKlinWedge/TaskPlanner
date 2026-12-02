@@ -122,8 +122,9 @@ export default function WeeklyReviewScreen() {
     scroll.current?.scrollTo({ y: 0, animated: false });
   };
 
-  const act = (task: ViewTask, action: ReviewAction) => {
-    if (decide(task, action)) setLog((l) => [...l, { task, action }]);
+  const act = async (task: ViewTask, action: ReviewAction) => {
+    const decided = await decide(task, action);
+    if (decided && decided !== 'cancelled') setLog((l) => [...l, { task, action }]);
   };
   const pickFor = (task: ViewTask) => async (kind: ReviewKindKey) => {
     if (kind === 'delete' && !(await confirmTrash([task.title], descendants(data.tasks, task.id).length))) return;

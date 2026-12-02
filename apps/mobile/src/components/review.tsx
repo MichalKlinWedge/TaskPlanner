@@ -32,6 +32,7 @@ import { dismissReview, dismissedReviews, onDismissedReviews } from '@/lib/revie
 import { mutateMany } from '@/lib/sync';
 
 import { useTaskActions } from './actions';
+import { confirmDocGate } from './doc-gate';
 import { usePalette } from './ui';
 
 export type ReviewKindKey = keyof typeof REVIEW_ACTION;
@@ -64,14 +65,22 @@ export function useReviewSession(kind: ReviewKind, today: LocalDate) {
   );
 }
 
-/** Decyzja przeglądu → operacje z „Cofnij”; wynik = operacje cofnięcia, `null` = nic do zmiany (np. „Dziś” przy dzisiejszym). */
+/**
+ * Decyzja przeglądu → operacje z „Cofnij”; wynik = operacje cofnięcia, `null` = nic do zmiany (np. „Dziś” przy
+ * dzisiejszym), `'cancelled'` = „Ukończ” wstrzymane przez brakujący dokument (M23 — zadanie zostaje w kolejce).
+ */
 export function useDecide() {
   const data = useAppData();
   const timeZone = data.settings.timeZone;
   const today = useToday(timeZone);
   const { run, notify } = useTaskActions();
-  return (task: ViewTask, action: ReviewAction): { undo: TaskOp[] } | null => {
-    const { ops, undo } = bulkTaskOps([task], data.tasks, reviewBulkAction(action), { today, now: new Date(), timeZone });
+  return async (task: ViewTask, action: ReviewAction): Promise<{ undo: TaskOp[] } | null | 'cancelled'> => {
+    const now = new Date();
+    const gate = action.kind === 'done' ? await confirmDocGate([task], now) : { waive: { ops: [], undo: [] } };
+    if (!gate) return 'cancelled';
+    const made = bulkTaskOps([task], data.tasks, reviewBulkAction(action), { today, now, timeZone });
+    const ops = made.ops.length ? [...made.ops, ...gate.waive.ops] : [];
+    const undo = [...made.undo, ...gate.waive.undo];
     if (!ops.length) {
       if (action.kind === 'someday' && task.recurrence) notify(SERIES_NOT_SOMEDAY);
       return null;

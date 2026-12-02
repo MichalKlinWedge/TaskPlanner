@@ -12,7 +12,7 @@
  * Podglądy linków (`link-preview`) dla wierszy bez `preview` — też po synchronizacji i po zmianie
  * tabeli `attachments`; tytuł zadania będący samym adresem zastępuje tytuł strony (`linkPreviewOps`).
  */
-import { attachmentPath, fileAttachmentPatch, linkPreviewOps, normalizePreview, uuidv7, type NewFile } from '@taskplanner/core';
+import { attachmentPath, documentFilePath, fileAttachmentPatch, fileVersionPatch, linkPreviewOps, normalizePreview, sha256Hex, uuidv7, type NewFile } from '@taskplanner/core';
 import { createFileQueue, supabaseUploader, type FileQueue, type FileStore, type PendingFile, type SqlRow } from '@taskplanner/sync';
 import { Directory, File, Paths } from 'expo-file-system';
 import { useSyncExternalStore } from 'react';
@@ -104,7 +104,9 @@ function fileQueue(): FileQueue {
         ensure(cacheDir());
         if (!target.exists) await source.copy(target);
       }
-      await mutate('attachments', f.id, fileAttachmentPatch({ taskId: f.taskId, storagePath: f.storagePath, name: f.name, mime: f.mime, size: f.size }));
+      // Wersja dokumentu (M23) albo załącznik zadania.
+      if (f.documentId) await mutate('document_versions', f.id, fileVersionPatch({ documentId: f.documentId, storagePath: f.storagePath, name: f.name, mime: f.mime, size: f.size, sha256: f.sha256, uploadedAt: f.createdAt }));
+      else await mutate('attachments', f.id, fileAttachmentPatch({ taskId: f.taskId, storagePath: f.storagePath, name: f.name, mime: f.mime, size: f.size }));
     },
     onChange: () => void created.list().then(setPending, () => undefined),
   });
@@ -140,6 +142,29 @@ export async function addFile(taskId: string, source: { uri: string } & Partial<
   if (canSend()) (await localEngine()).requestSync(0);
   return id;
 }
+
+/**
+ * Plik jako nowa wersja dokumentu (M23, D4): kopia w plikach aplikacji → kolejka; wiersz `document_versions`
+ * powstaje po wysyłce (jak na webie). `sha256` — skrót pliku (wykrywanie duplikatów wersji).
+ */
+export async function addDocumentFile(documentId: string, source: { uri: string } & Partial<NewFile>): Promise<{ id: string; sha256: string }> {
+  const userId = sessionUser().id;
+  const id = uuidv7();
+  const original = new File(source.uri);
+  const name = source.name?.trim() || original.name || `plik-${id}`;
+  const target = new File(ensure(pendingDir(userId)), id);
+  await original.copy(target);
+  const sha256 = await sha256Hex(await target.bytes());
+  await fileQueue().enqueue(
+    { id, taskId: '', documentId, sha256, storagePath: documentFilePath(userId, documentId, id, name), name, mime: source.mime || original.type || 'application/octet-stream', size: target.size || source.size || 0 },
+    target,
+  );
+  if (canSend()) (await localEngine()).requestSync(0);
+  return { id, sha256 };
+}
+
+/** Skrót pliku przed dodaniem (pytanie o duplikat wersji). */
+export const fileSha256 = async (uri: string): Promise<string> => sha256Hex(await new File(uri).bytes());
 
 export const retryFile = async (id: string) => {
   await fileQueue().retry(id);

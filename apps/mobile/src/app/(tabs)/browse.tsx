@@ -150,6 +150,7 @@ export default function BrowseScreen() {
         <Item title="Tablica" hint="Kanban bieżącej przestrzeni" href="/board" />
         <Item title="Kalendarz" hint="Dzień z przeciąganiem bloków, tydzień, miesiąc" href="/calendar" />
         <Item title="Oś czasu" hint="Projekty i zadania na osi dni, tygodni, miesięcy" href="/timeline" />
+        <Item title="Dokumenty" hint="Foldery projektów, brakujące, zdjęcia i maile" href="/documents" />
         <Item title="Cykliczne" hint="Nawyki i zadania z powtarzaniem" count={habits} href="/habits" />
         {data.settings.focus.enabled ? <Item title="Skupienie" hint="Pomodoro i stoper, czas pracy" href="/focus" /> : null}
         <Item title="Przegląd dnia" hint="Zaległe i dzisiejsze — gesty na karcie" href="/review/daily" />

@@ -99,6 +99,7 @@ import { Alert, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, T
 import { applyOps, confirm, confirmTrash, useTaskActions } from '@/components/actions';
 import { BreakdownField } from '@/components/ai-breakdown';
 import { AttachmentsField } from '@/components/attachments-field';
+import { TaskDocumentsField } from '@/components/task-documents';
 import { ColorPicker } from '@/components/color-picker';
 import { DescriptionField, MarkdownInput } from '@/components/description-field';
 import { MarkdownView } from '@/components/markdown-view';
@@ -312,8 +313,9 @@ export default function TaskScreen() {
                   STATUSES.map((s) => ({ label: TASK_STATUS[s], value: s, selected: s === task.status })),
                 ), (s) =>
                   s && s !== task.status &&
-                  // „Gotowe” w otwartej serii = ukończenie wystąpienia (jak kółko), nie zamknięcie całej serii.
-                  (s === 'done' && task.kind === 'task' && task.recurrence && isOpen(task)
+                  // „Gotowe” = jak kółko: w serii ukończenie wystąpienia (nie zamknięcie całej serii), pytanie
+                  // o otwarte podzadania i o brakujące dokumenty (M23).
+                  (s === 'done' && task.kind === 'task' && isOpen(task)
                     ? toggle(task)
                     : update(s === 'done' || s === 'cancelled' ? { status: s, completed_at: new Date().toISOString() } : { status: s, completed_at: null })))
               }
@@ -417,6 +419,8 @@ export default function TaskScreen() {
         </Editable>
 
         <AttachmentsField taskId={task.id} readOnly={readOnly} />
+
+        <TaskDocumentsField task={task} readOnly={readOnly} />
 
         <RemindersField task={task} data={data} today={today} trashed={!!trash} />
 

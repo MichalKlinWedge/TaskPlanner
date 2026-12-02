@@ -3,10 +3,11 @@
  * bazy, dokumenty idą za projektem przeniesionym do innej przestrzeni, znikają z ukrytym projektem,
  * a gość nie zapisuje dokumentu w projekcie tylko do podglądu.
  */
-import { createDocumentOps, createFolderOps, findNode, folderTree, linkVersionOp, moveListOps, projectFolderId, uuidv7 } from '@taskplanner/core';
+import { createDocumentOps, createFolderOps, documentPatchOps, documentFromRow, findNode, folderTree, linkDocumentOps, linkVersionOp, moveListOps, projectFolderId, uuidv7, waiveOps } from '@taskplanner/core';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { openNodeDb } from '../adapters/node.ts';
+import { readDocGate } from '../doc-gate.ts';
 import { ReadOnlyScopeError, SyncEngine } from '../engine.ts';
 import type { PullResult, Remote } from '../remote.ts';
 
@@ -98,5 +99,31 @@ describe('dokumenty nad lokalną bazą', () => {
     await expect(engine.mutateMany(inProject.ops)).rejects.toBeInstanceOf(ReadOnlyScopeError);
     const inWorkspace = createDocumentOps({ folder: { id: plain, folder: null, name: 'Wzory', listId: null, root: false, archived: false, depth: 1, parentId: null, children: [], count: 0, total: 0 }, kind: 'note', title: 'Notatka' });
     await expect(engine.mutateMany(inWorkspace.ops)).resolves.toHaveLength(1);
+  });
+
+  it('blokada ukończenia (D4): brak dokumentu, wymagany status i pominięcie prosto z bazy', async () => {
+    const { engine, query, list, doc } = await setup(() => ({ scopes: {}, tables: {}, serverHlc: '000000000000001:00000:srv' }));
+    const [task, other] = [uuidv7(), uuidv7()];
+    await engine.mutateMany([
+      { table: 'tasks', id: task, patch: { list_id: list, title: 'Odbiór', kind: 'task', status: 'todo', priority: 4, sort_key: 'a' } },
+      { table: 'tasks', id: other, patch: { list_id: list, title: 'Inne', kind: 'task', status: 'todo', priority: 4, sort_key: 'b' } },
+    ]);
+    const link = linkDocumentOps({ task: { id: task, kind: 'task', recurrence: null }, documentId: doc, role: 'requires' });
+    const reference = linkDocumentOps({ task: { id: other, kind: 'task', recurrence: null }, documentId: doc, role: 'reference' });
+    await engine.mutateMany([...link.ops, ...reference.ops]);
+    const gate = (ids: string[]) => readDocGate(query, ids);
+    const missing = await gate([task, other]);
+    expect([...missing.keys()]).toEqual([task]);
+    expect(missing.get(task)!.map((i) => i.doc.title)).toEqual(['Umowa']);
+
+    const current = async () => documentFromRow((await query('select * from documents where id = ?', [doc]))[0]!);
+    await engine.mutateMany(documentPatchOps(await current(), { status: 'review' }).ops);
+    expect((await gate([task])).size).toBe(1);
+    await engine.mutateMany(documentPatchOps(await current(), { status: 'ready' }).ops);
+    expect((await gate([task])).size).toBe(0);
+
+    await engine.mutateMany(documentPatchOps(await current(), { status: 'draft' }).ops);
+    await engine.mutateMany(waiveOps(missing.get(task)!).ops);
+    expect((await gate([task])).size).toBe(0);
   });
 });

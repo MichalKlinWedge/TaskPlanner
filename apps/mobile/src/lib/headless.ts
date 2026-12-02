@@ -37,6 +37,7 @@ import type { SqlRow } from '@taskplanner/sync';
 
 import { loadTask, parseSettings, sharedAppData, type AppData } from './app-data';
 import { serverConfig, sessionUser } from './config';
+import { blockedByDocuments } from './doc-gate';
 import { localEngine, mutateMany, syncNow } from './sync';
 
 /** Zapis operacji core w jednej transakcji (wiersze + outbox, jedno odświeżenie widoków). */
@@ -82,6 +83,8 @@ export const completeTaskById = (id: string, occurrence?: LocalDate | null) =>
   withTask(id, async (task, settings) => {
     if (!isOpen(task) || task.kind !== 'task') return null;
     if (occurrence && task.recurrence && task.dueDate !== occurrence) return null;
+    // Brakujący dokument (M23): bez pytania nie kończyć — powiadomienie otwiera zadanie.
+    if (await blockedByDocuments(task)) return null;
     return completeTaskOps(task, { now: new Date(), timeZone: settings.timeZone, subtasks: task.recurrence ? await seriesSubtasks(task.id) : [] }).ops;
   });
 
@@ -90,6 +93,7 @@ export const toggleTaskById = (id: string) =>
   withTask(id, async (task, settings) => {
     if (task.kind !== 'task') return null;
     if (!isOpen(task)) return [{ table: 'tasks', id, patch: reopenTaskPatch() }];
+    if (await blockedByDocuments(task)) return null;
     return completeTaskOps(task, { now: new Date(), timeZone: settings.timeZone, subtasks: task.recurrence ? await seriesSubtasks(task.id) : [] }).ops;
   });
 

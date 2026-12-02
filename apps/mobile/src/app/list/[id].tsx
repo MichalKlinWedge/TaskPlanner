@@ -17,6 +17,7 @@ import {
   LIST_KIND,
   plural,
   progress,
+  projectFolderId,
   READONLY_LIST_NOTE,
   SORT_BY,
   sortDirLabel,
@@ -196,6 +197,7 @@ export default function ListScreen() {
               <ColumnChips columns={columns} columnTags={columnTags} tags={tagsForWorkspace(data.tags, list.workspaceId, list.prefs.columnTags)} onChange={setColumnPrefs} />
               <Pref label="Widok" value={phoneView} labels={PHONE_VIEW} onChange={setView} />
               <OptionChip label="▦ Tablica" accent onPress={() => router.push({ pathname: '/board', params: { list: list.id } })} />
+              {list.kind === 'inbox' ? null : <OptionChip label="📄 Dokumenty" accent onPress={() => router.push({ pathname: '/documents', params: { ws: list.workspaceId, folder: projectFolderId(list.id) } })} />}
               <ExportChip title={list.kind === 'inbox' ? `Inbox ${workspace ?? ''}`.trim() : list.name} rows={exportRows} />
               {list.kind === 'project' ? (
                 <Pressable accessibilityRole="button" onPress={() => setSavingTemplate((v) => !v)} style={[styles.pref, { borderColor: p.border }]}>

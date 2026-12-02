@@ -100,7 +100,15 @@
         "expo-share-intent",
         {
           "androidIntentFilters": [
-            "text/*"
+            "text/*",
+            "image/*",
+            "application/*",
+            "message/*"
+          ],
+          "androidMultiIntentFilters": [
+            "image/*",
+            "application/*",
+            "message/*"
           ],
           "disableIOS": true
         }

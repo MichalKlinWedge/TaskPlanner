@@ -78,9 +78,10 @@ function DailyReview() {
   const item = queue[index];
   const task = item ? (data.tasks.find((t) => t.id === item.task.id) ?? item.task) : undefined;
 
-  const apply = (action: ReviewAction) => {
+  const apply = async (action: ReviewAction) => {
     if (!task || !item) return;
-    const decided = decide(task, action);
+    const decided = await decide(task, action);
+    if (decided === 'cancelled') return;
     if (decided || action.kind === 'today') setDecisions((d) => ({ ...d, [item.task.id]: { task: item.task, action, undo: decided?.undo ?? [] } }));
     setIndex((i) => i + 1);
   };
