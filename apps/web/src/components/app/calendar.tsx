@@ -77,6 +77,17 @@ const SLOT_LABEL_FULL: CalendarOptions["slotLabelFormat"] = { hour: "2-digit", m
 /** Panel zadań zwinięty ręcznie (per przeglądarka); bez tego przy wejściu zwija się sam, gdy wszystkie źródła są puste. */
 const PANEL_KEY = "tp-calendar-panel-closed";
 
+/** Ostatnio wybrane źródło panelu zadań (per przeglądarka). */
+const SOURCE_KEY = "tp-calendar-source";
+
+function readSource(): string {
+  try {
+    return localStorage.getItem(SOURCE_KEY) || "today";
+  } catch {
+    return "today";
+  }
+}
+
 function readPanelClosed(): boolean {
   try {
     return localStorage.getItem(PANEL_KEY) === "1";
@@ -192,7 +203,17 @@ export function CalendarScreen({ data, ctx, settings, onAdd }: { data: AppData; 
   const [view, setView] = useState<CalendarView>(readView);
   const [slot, setSlot] = useState<CalendarSlot>(readSlot);
   const [range, setRange] = useState<{ from: LocalDate; to: LocalDate } | null>(null);
-  const [source, setSource] = useState("today");
+  const [storedSource, setStoredSource] = useState(readSource);
+  // Usunięty zapisany filtr → „Dziś i zaległe”.
+  const source = PANEL_SOURCES(data).includes(storedSource) ? storedSource : "today";
+  const setSource = (next: string) => {
+    setStoredSource(next);
+    try {
+      localStorage.setItem(SOURCE_KEY, next);
+    } catch {
+      // Bez pamięci przeglądarki — do odświeżenia.
+    }
+  };
   // Listy i kalendarze zewnętrzne ukryte przez „Pokaż” — poza widokiem i poza wyliczeniami (konflikty, wolne okna, panel).
   const [hidden, setHiddenState] = useState<CalendarHidden>(readCalendarHidden);
   const setHidden = (next: CalendarHidden) => {
