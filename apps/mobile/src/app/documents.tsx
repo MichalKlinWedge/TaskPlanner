@@ -38,6 +38,7 @@ import { DocRow, openDocument, pickFiles, takePhoto, useDocAuthors, useDocumentA
 import { pickOption } from '@/components/pickers';
 import { Button, Chip, Row, Screen, usePalette } from '@/components/ui';
 import { useView } from '@/lib/app-data';
+import { readJson, writeJson } from '@/lib/config';
 import { useDocsData, useFolderTree } from '@/lib/documents';
 import { useLocalQuery } from '@/lib/local-query';
 
@@ -53,7 +54,13 @@ const isSmart = (id: string | undefined): id is SmartFolder => SMART.some((s) =>
 type Adding = null | 'folder' | 'note' | 'link' | 'required' | 'rename';
 const ADDING_LABEL: Record<Exclude<Adding, null>, string> = { folder: 'Nowy folder', note: 'Nowa notatka', link: 'Nowy link', required: 'Wymagany dokument (bez pliku)', rename: 'Nazwa folderu' };
 
-/** Przestrzeń folderu z parametrów: wprost, z projektu (folder główny), z wiersza folderu albo bieżąca. */
+/** Ostatnio wybrana przestrzeń (chipy) — kv per konto na tym telefonie. */
+const pickedKey = (userId: string) => `documents.workspace:${userId}`;
+
+/**
+ * Przestrzeń folderu z parametrów: wprost, z projektu (folder główny), z wiersza folderu, ostatnio wybrana chipem
+ * (usunięta / niedostępna pomijana) albo bieżąca.
+ */
 function useDocsWorkspace(ws: string | undefined, folder: string | undefined): string | null {
   const { data, workspaceId } = useView();
   const row = useLocalQuery(
@@ -61,9 +68,13 @@ function useDocsWorkspace(ws: string | undefined, folder: string | undefined): s
     async (engine) => (folder ? ((await engine.db.all<{ scope_id: string }>('select scope_id from doc_folders where id = ?', [folder]))[0]?.scope_id ?? null) : null),
     [folder],
   );
-  if (ws && data.workspaces.some((w) => w.id === ws)) return ws;
+  const known = (id: string | null | undefined): id is string => !!id && data.workspaces.some((w) => w.id === id);
+  if (known(ws)) return ws;
   const project = folder ? data.lists.find((l) => projectFolderId(l.id) === folder) : undefined;
-  return project?.workspaceId ?? row ?? workspaceId ?? data.workspaces[0]?.id ?? null;
+  if (project) return project.workspaceId;
+  if (row) return row;
+  const stored = data.userId ? readJson<string | null>(pickedKey(data.userId), null) : null;
+  return (known(stored) ? stored : null) ?? workspaceId ?? data.workspaces[0]?.id ?? null;
 }
 
 export default function DocumentsScreen() {
@@ -176,7 +187,15 @@ export default function DocumentsScreen() {
       {!node && !smart && spaces.length > 1 ? (
         <View style={styles.chips}>
           {spaces.map((w) => (
-            <Chip key={w.id} label={w.name} selected={w.id === workspaceId} onPress={() => router.setParams({ ws: w.id })} />
+            <Chip
+              key={w.id}
+              label={w.name}
+              selected={w.id === workspaceId}
+              onPress={() => {
+                if (data.userId) writeJson(pickedKey(data.userId), w.id);
+                router.setParams({ ws: w.id });
+              }}
+            />
           ))}
         </View>
       ) : null}
