@@ -25,6 +25,7 @@ import {
   folderDocs,
   folderNameProblem,
   folderPath,
+  isOpen,
   linkVersionOp,
   localDateTimeAt,
   moveFolderOps,
@@ -150,6 +151,7 @@ function DocumentsScreen({ id, workspaceId, docs, picker }: { id?: string; works
   const { canEdit, moveDocs, addVersions } = useDocumentActions(docs, workspaceId);
   const tree = useDocTree(workspaceId, docs);
   const authorOf = useAuthors(workspaceId);
+  const taskCounts = useDocTaskCounts();
   const smart = isSmart(id) ? id : null;
   const node = id && !smart ? findNode(tree, id) : null;
   const [query, setQuery] = useState("");
@@ -447,6 +449,13 @@ function DocumentsScreen({ id, workspaceId, docs, picker }: { id?: string; works
               ) : null}
               {shown.length ? (
                 <ul className="flex flex-col divide-y divide-[var(--line)] rounded-md border border-[var(--line)]" aria-label="Dokumenty">
+                  <li className="flex items-center gap-2 px-2 py-1 text-xs text-[var(--muted)]" aria-hidden>
+                    <span className="flex-1">Nazwa</span>
+                    <span className={COL_TASKS}>Zadania</span>
+                    <span className={COL_ADDED}>Dodano</span>
+                    <span className={COL_VERSIONS} />
+                    <span className={COL_STATUS}>Status</span>
+                  </li>
                   {shown.map((d) => (
                     <DocRow
                       key={d.id}
@@ -454,6 +463,7 @@ function DocumentsScreen({ id, workspaceId, docs, picker }: { id?: string; works
                       versions={docs.versions}
                       selected={d.id === openDocumentId}
                       author={authorOf(d.createdBy)}
+                      tasks={taskCounts.get(d.id)}
                       folder={smart || query.trim() ? (findNode(tree, d.folderId)?.name ?? "") : null}
                       draggable={canEdit(d.listId)}
                       onOpen={() => openDocument(d.id)}
@@ -607,6 +617,34 @@ function useAuthors(workspaceId: string): (accountId: string | null) => AccountP
   }, [userId, email, displayName, data.collaborators, linked.rows, members]);
 }
 
+/** Kolumny listy dokumentów — stałe szerokości, żeby wartości stały jedna pod drugą. */
+const COL_TASKS = "w-16 shrink-0 text-right tabular-nums";
+const COL_ADDED = "w-20 shrink-0 text-right tabular-nums";
+const COL_VERSIONS = "w-8 shrink-0 text-right tabular-nums";
+const COL_STATUS = "flex w-32 shrink-0";
+
+/**
+ * Liczba zadań powiązanych z każdym dokumentem (dowolna rola, każde zadanie raz) — tylko zadania widoczne tutaj
+ * (bez kosza i ukrytych list); `open` = otwarte.
+ */
+function useDocTaskCounts(): ReadonlyMap<string, { total: number; open: number }> {
+  const { store, data } = useAppEnv();
+  const { rows } = useLocalQuery<Row>(store, "select distinct document_id, task_id from task_documents where deleted_at is null", [], ["task_documents"]);
+  return useMemo(() => {
+    const tasks = new Map(data.tasks.map((t) => [t.id, t]));
+    const counts = new Map<string, { total: number; open: number }>();
+    for (const r of rows) {
+      const task = tasks.get(String(r.task_id));
+      if (!task) continue;
+      const c = counts.get(String(r.document_id)) ?? { total: 0, open: 0 };
+      c.total += 1;
+      if (isOpen(task)) c.open += 1;
+      counts.set(String(r.document_id), c);
+    }
+    return counts;
+  }, [rows, data.tasks]);
+}
+
 /** „1 gru” / „1 gru 2025” w strefie użytkownika; podpowiedź z godziną. */
 function addedLabel(createdAt: string | null, today: string, timeZone?: string): { text: string; title: string } {
   if (!createdAt) return { text: "teraz", title: "Dodano przed chwilą — jeszcze nie wysłane" };
@@ -619,6 +657,7 @@ function DocRow({
   versions,
   selected,
   author,
+  tasks,
   folder,
   draggable,
   onOpen,
@@ -628,6 +667,7 @@ function DocRow({
   versions: readonly DocVersion[];
   selected: boolean;
   author: AccountPerson;
+  tasks: { total: number; open: number } | undefined;
   folder: string | null;
   draggable: boolean;
   onOpen: () => void;
@@ -680,13 +720,32 @@ function DocRow({
           {author.badge}
           <span className="sr-only">Autor: {author.name}</span>
         </span>
+        {waiting ? <span className="shrink-0 text-xs text-[var(--muted)]">⏳ {waiting}</span> : null}
       </span>
-      {waiting ? <span className="text-xs text-[var(--muted)]">⏳ {waiting}</span> : null}
-      <span className="w-20 shrink-0 text-right text-xs text-[var(--muted)] tabular-nums" title={added.title} data-testid="document-added">
+      <span
+        className={`${COL_TASKS} text-xs text-[var(--muted)]`}
+        title={tasks ? `Powiązane zadania: ${tasks.total}, otwarte: ${tasks.open}` : "Brak powiązanych zadań"}
+        data-testid="document-tasks"
+      >
+        {tasks ? (
+          <>
+            <span className="sr-only">Powiązane zadania: </span>
+            <span aria-hidden>☑ </span>
+            {tasks.total}
+          </>
+        ) : (
+          "—"
+        )}
+      </span>
+      <span className={`${COL_ADDED} text-xs text-[var(--muted)]`} title={added.title} data-testid="document-added">
         {added.text}
       </span>
-      {count ? <span className="text-xs text-[var(--muted)]">v{count}</span> : null}
-      <StatusChip status={doc.status} />
+      <span className={`${COL_VERSIONS} text-xs text-[var(--muted)]`} title={count ? `Wersje: ${count}` : undefined}>
+        {count ? `v${count}` : ""}
+      </span>
+      <span className={COL_STATUS}>
+        <StatusChip status={doc.status} />
+      </span>
     </li>
   );
 }
