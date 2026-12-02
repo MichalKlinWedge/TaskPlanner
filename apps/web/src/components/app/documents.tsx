@@ -105,10 +105,31 @@ type Row = Record<string, string | number | null>;
 
 const hasFiles = (e: DragEvent) => [...e.dataTransfer.types].includes("Files");
 
+/** Ostatnio wybrana przestrzeń Dokumentów (per konto w tej przeglądarce). */
+const pickedKey = (userId: string) => `tp-docs-workspace:${userId}`;
+
+function readPicked(userId: string): string | null {
+  try {
+    return localStorage.getItem(pickedKey(userId));
+  } catch {
+    return null;
+  }
+}
+
 export function DocumentsView({ id }: { id?: string }) {
-  const { store, data, workspaceId: shellWorkspace } = useAppEnv();
+  const { store, data, userId, workspaceId: shellWorkspace } = useAppEnv();
   // Przestrzeń: z otwartego folderu, z przełącznika powłoki albo wybrana tutaj („Wszystkie”).
-  const [picked, setPicked] = useState<string | null>(null);
+  const [stored, setStored] = useState<string | null>(() => readPicked(userId));
+  // Usunięta / niedostępna przestrzeń → pierwsza z listy.
+  const picked = stored && data.workspaces.some((w) => w.id === stored) ? stored : null;
+  const setPicked = (next: string) => {
+    setStored(next);
+    try {
+      localStorage.setItem(pickedKey(userId), next);
+    } catch {
+      // Bez pamięci przeglądarki — do odświeżenia.
+    }
+  };
   const fromRoot = id ? data.lists.find((l) => projectFolderId(l.id) === id)?.workspaceId : undefined;
   const folderScope = useLocalQuery<{ scope_id: string }>(store, "select scope_id from doc_folders where id = ?", [id ?? ""], ["doc_folders"]).rows[0]?.scope_id;
   const workspaceId = fromRoot ?? folderScope ?? shellWorkspace ?? picked ?? data.workspaces[0]?.id ?? null;
