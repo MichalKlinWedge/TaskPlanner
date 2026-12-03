@@ -35,6 +35,7 @@ import { supabaseBrowser } from "@/lib/supabase-browser";
 
 import { useAppEnv } from "./app-env";
 import { useAttachments } from "./attachments";
+import { MailAi } from "./document-ai";
 import { MarkdownPreview } from "./markdown-preview";
 import { PanelSection } from "./panel-section";
 import { useTaskActions } from "./task-item";
@@ -44,7 +45,7 @@ const dateTime = (iso: string | null) => (iso ? new Date(iso).toLocaleString("pl
 
 // ── Mail ─────────────────────────────────────────────────────────────────────────────────────
 
-export function EmailSection({ doc, docs, onOpen }: { doc: DocItem; docs: DocumentsData; onOpen: (id: string) => void }) {
+export function EmailSection({ doc, docs, onOpen, editable = false }: { doc: DocItem; docs: DocumentsData; onOpen: (id: string) => void; editable?: boolean }) {
   const { data } = useAppEnv();
   const api = useAttachments();
   const meta = doc.email;
@@ -187,6 +188,7 @@ export function EmailSection({ doc, docs, onOpen }: { doc: DocItem; docs: Docume
           </ol>
         </div>
       ) : null}
+      <MailAi doc={doc} docs={docs} editable={editable} />
       </div>
     </PanelSection>
   );

@@ -14,6 +14,7 @@ import {
   DOCUMENT_STATUS,
   DOCUMENT_STATUS_HINT,
   deleteDocumentsOps,
+  documentActivityEntries,
   documentPatchOps,
   documentRelations,
   documentTitleProblem,
@@ -37,10 +38,12 @@ import {
   type DocumentRelationKind,
   type DocumentStatus,
   type DocVersion,
+  type ActivityRow,
+  type FolderNode,
 } from '@taskplanner/core';
 import * as Sharing from 'expo-sharing';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { confirm, useTaskActions } from '@/components/actions';
@@ -52,6 +55,7 @@ import { Button, Chip, Row, Screen, usePalette } from '@/components/ui';
 import { useView } from '@/lib/app-data';
 import { previewVersion, readEmail, useDocsData, useDocumentTasks, useFolderTree, type DocsData } from '@/lib/documents';
 import { retryFile, shareableFile, usePendingFiles } from '@/lib/files';
+import { supabaseClient } from '@/lib/sync';
 import { useLocalQuery } from '@/lib/local-query';
 
 const STATUSES = Object.keys(DOCUMENT_STATUS) as DocumentStatus[];
@@ -315,10 +319,12 @@ function DocumentDetails({ doc, docs, workspaceId }: { doc: DocItem; docs: DocsD
 
       <DocumentTasks documentId={doc.id} />
       <Relations doc={doc} docs={docs} editable={editable} canEdit={canEdit} />
+      <PanelSection id="history" title="Historia zmian" defaultCollapsed readable>
+        <DocumentHistoryRows doc={doc} docs={docs} tree={tree} />
+      </PanelSection>
 
       <Text style={{ color: p.muted, fontSize: 12 }}>
         {doc.createdAt ? `Dodano ${shortDate(doc.createdAt.slice(0, 10))}` : 'Dodano teraz (jeszcze nie wysłane)'}
-        {' · historia zmian na webie'}
       </Text>
       {editable ? (
         <Row>
@@ -500,6 +506,57 @@ function Relations({ doc, docs, editable, canEdit }: { doc: DocItem; docs: DocsD
       })}
       {!rows.length ? <Text style={{ color: p.muted, fontSize: 13 }}>Brak relacji.</Text> : null}
     </PanelSection>
+  );
+}
+
+/** Wpisy `activity_log` dokumentu (serwer — tylko z siecią), pobierane po rozwinięciu sekcji. */
+function DocumentHistoryRows({ doc, docs, tree }: { doc: DocItem; docs: DocsData; tree: FolderNode[] }) {
+  const p = usePalette();
+  const { data } = useView();
+  const [state, setState] = useState<{ rows: ActivityRow[]; error: string | null } | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void supabaseClient()
+      .from('activity_log')
+      .select('id, at, changes, source')
+      .eq('row_id', doc.id)
+      .order('at', { ascending: false })
+      .order('id', { ascending: false })
+      .limit(100)
+      .then(({ data: rows, error }) => alive && setState({ rows: (rows as ActivityRow[] | null) ?? [], error: error ? 'Historia jest dostępna z siecią.' : null }));
+    return () => {
+      alive = false;
+    };
+  }, [doc.id, doc.updatedAt]);
+  const entries = useMemo(
+    () =>
+      documentActivityEntries(state?.rows ?? [], {
+        people: new Map(data.collaborators.map((c) => [c.id, c.name])),
+        folders: new Map(flattenFolders(tree).map((n) => [n.id, n.name])),
+        documents: new Map(docs.documents.map((d) => [d.id, d.title])),
+      }),
+    [state, data.collaborators, tree, docs.documents],
+  );
+  if (state === null) return <Text style={{ color: p.muted, fontSize: 13 }}>Wczytywanie…</Text>;
+  if (state.error) return <Text style={{ color: p.muted, fontSize: 13 }}>{state.error}</Text>;
+  if (!entries.length) return <Text style={{ color: p.muted, fontSize: 13 }}>Brak wpisów.</Text>;
+  return (
+    <View style={{ gap: 8 }}>
+      {entries.map((entry) => (
+        <View key={entry.id}>
+          <Text style={{ color: p.muted, fontSize: 12 }}>
+            {new Date(entry.at).toLocaleString('pl-PL', { day: 'numeric', month: 'numeric', year: '2-digit', hour: '2-digit', minute: '2-digit' })}
+            {entry.created ? ' · utworzono' : ''}
+            {entry.by ? ` · ${entry.by}` : ''}
+          </Text>
+          {entry.lines.map((line, i) => (
+            <Text key={i} style={{ color: p.fg, fontSize: 13, paddingLeft: 10 }}>
+              {line}
+            </Text>
+          ))}
+        </View>
+      ))}
+    </View>
   );
 }
 

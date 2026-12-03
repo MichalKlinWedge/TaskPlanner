@@ -435,6 +435,9 @@ export const PLUGIN_EVENT: Record<PluginEvent, string> = {
   'task.assigned': 'Zmiana odpowiedzialnego',
   'task.commented': 'Nowy komentarz',
   'task.sent': 'Wysłane ręcznie',
+  'document.created': 'Nowy dokument',
+  'document.version_added': 'Nowa wersja dokumentu',
+  'document.status_changed': 'Zmiana statusu dokumentu',
 };
 
 /** Stan wysyłki (`plugin_deliveries.status`). */

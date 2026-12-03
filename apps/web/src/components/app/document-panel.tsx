@@ -318,7 +318,7 @@ function DocumentDetails({ doc, docs, workspaceId }: { doc: DocItem; docs: Docum
           </fieldset>
         </div>
 
-        {doc.kind === "email" ? <EmailSection doc={doc} docs={docs} onOpen={openDocument} /> : null}
+        {doc.kind === "email" ? <EmailSection doc={doc} docs={docs} onOpen={openDocument} editable={editable} /> : null}
 
         <LockedSections value={!editable}>
           <PanelSection id="details" title="Szczegóły">

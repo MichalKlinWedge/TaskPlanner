@@ -21,6 +21,10 @@ export const PLUGIN_EVENTS = [
   'task.assigned',
   'task.commented',
   'task.sent',
+  // Dokumenty projektu (M23, D5) — `plugins/documents.ts`.
+  'document.created',
+  'document.version_added',
+  'document.status_changed',
 ] as const;
 export const PluginEvent = z.enum(PLUGIN_EVENTS);
 export type PluginEvent = z.infer<typeof PluginEvent>;

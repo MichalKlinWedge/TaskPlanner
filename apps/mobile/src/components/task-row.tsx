@@ -220,6 +220,8 @@ export const TaskRow = memo(function TaskRow({ task, today, showDate = true, lis
     progress && progress.total > 0 ? { text: `☑ ${progress.done}/${progress.total}` } : null,
     task.status === 'in_progress' ? { text: 'w trakcie' } : task.status === 'waiting' ? { text: 'oczekuje' } : null,
     attachments && !attachmentsColumn ? { text: `📎 ${attachments}` } : null,
+    // Brakujące dokumenty (M23; `ViewTask.docs`) — jak 📄 N na webie.
+    task.docs?.missing && !closed ? { text: `📄 brak ${task.docs.missing}`, bad: true } : null,
     listName ? { text: listName } : null,
     assignee ? { text: `👤 ${collaboratorBadge(assignee)}`, people: [assignee], strong: true } : null,
     participants.length ? { text: `👥 ${participants.map(collaboratorBadge).join(' ')}`, people: participants } : null,

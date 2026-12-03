@@ -7,7 +7,7 @@
  * Działa offline na lokalnej bazie. Chipy filtra (jak w widokach) zawężają wyniki do pasujących
  * zadań (bez poleceń); filtr trwa do opuszczenia ekranu.
  */
-import { applyFilter, buildSearchIndex, canEditScope, isEmptyFilter, LIST_KIND, phoneCommandSearchItems, search, taskSearchItem, type FilterQuery, type SearchItem } from '@taskplanner/core';
+import { applyFilter, buildSearchIndex, canEditScope, documentSearchItem, isEmptyFilter, LIST_KIND, phoneCommandSearchItems, search, taskSearchItem, type FilterQuery, type SearchItem } from '@taskplanner/core';
 import { router, Stack, useFocusEffect, type Href } from 'expo-router';
 import { useCallback, useDeferredValue, useMemo, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -22,7 +22,7 @@ import { listLabel, setCurrentWorkspace, targetInbox, useView } from '@/lib/app-
 import { useLocalQuery } from '@/lib/local-query';
 import { readRecent, rememberRecent } from '@/lib/recent';
 
-const KIND_LABEL: Record<string, string> = { list: 'Lista', workspace: 'Przestrzeń', tag: 'Tag', filter: 'Filtr', view: 'Widok', action: 'Akcja' };
+const KIND_LABEL: Record<string, string> = { document: 'Dokument', list: 'Lista', workspace: 'Przestrzeń', tag: 'Tag', filter: 'Filtr', view: 'Widok', action: 'Akcja' };
 
 /** Widoki-polecenia: zakładki (powrót do nich) albo ekrany na stosie. */
 const VIEW_ROUTE: Record<string, { tab: boolean; href: Href }> = {
@@ -56,6 +56,16 @@ export default function SearchScreen() {
     const rows = await engine.db.all<{ id: string; d: string }>("select id, description_md as d from tasks where deleted_at is null and description_md is not null and description_md <> ''");
     return new Map(rows.map((r) => [r.id, r.d]));
   });
+  // Dokumenty projektów (M23): tytuł, sygnatura, temat i nadawca maila; folder jako podpowiedź.
+  const documents = useLocalQuery(['documents', 'doc_folders'], async (engine) => {
+    const [docs, folders] = await Promise.all([
+      engine.db.all<{ id: string; title: string; number: string | null; status: string; email: string | null; folder_id: string }>(
+        'select id, title, number, status, email, folder_id from documents where deleted_at is null',
+      ),
+      engine.db.all<{ id: string; name: string | null; root_list_id: string | null }>('select id, name, root_list_id from doc_folders where deleted_at is null'),
+    ]);
+    return { docs, folders };
+  });
 
   const focus = data.settings.focus.enabled;
   const index = useMemo(() => {
@@ -68,13 +78,25 @@ export default function SearchScreen() {
       taskSearchItem(t, { description: descriptions?.get(t.id), listName: listName.get(t.listId), tagNames: t.tagIds.map((id) => tagName.get(id) ?? '') }),
     );
     if (filtered) return buildSearchIndex(items);
+    if (documents) {
+      const folderName = new Map(documents.folders.map((f) => [f.id, f.root_list_id ? (listName.get(f.root_list_id) ?? '') : (f.name ?? '')]));
+      for (const d of documents.docs) {
+        let email: { subject: string; from: string | null } | null = null;
+        try {
+          email = d.email ? (JSON.parse(d.email) as { subject: string; from: string | null }) : null;
+        } catch {
+          email = null;
+        }
+        items.push(documentSearchItem({ id: d.id, title: d.title, number: d.number, status: d.status, email }, folderName.get(d.folder_id)));
+      }
+    }
     for (const l of data.lists) if (l.kind !== 'inbox') items.push({ id: `list:${l.id}`, kind: 'list', title: l.name, listName: wsName.get(l.workspaceId), keywords: [LIST_KIND[l.kind]] });
     for (const w of data.workspaces) items.push({ id: `workspace:${w.id}`, kind: 'workspace', title: w.name });
     for (const t of data.tags) items.push({ id: `tag:${t.id}`, kind: 'tag', title: t.name, keywords: ['tag'] });
     for (const f of data.savedFilters) items.push({ id: `filter:${f.id}`, kind: 'filter', title: f.name, keywords: ['filtr'] });
     items.push(...phoneCommandSearchItems({ focus }));
     return buildSearchIndex(items);
-  }, [data, descriptions, filtered, filter, today, focus]);
+  }, [data, descriptions, documents, filtered, filter, today, focus]);
 
   // Szukanie po ~2 000 zadaniach przy każdym znaku — odroczone, żeby pisanie nie czekało na wyniki.
   // Puste pole = ostatnio otwierane (`search` bez słów).
@@ -119,7 +141,7 @@ export default function SearchScreen() {
     if (item.kind === 'view' || item.kind === 'action') return runCommand(item.id);
     const [kind, id] = item.id.includes(':') ? (item.id.split(':') as [string, string]) : ['task', item.id];
     const href: Href | null =
-      kind === 'list' ? { pathname: '/list/[id]', params: { id } } : kind === 'tag' ? { pathname: '/tag/[id]', params: { id } } : kind === 'filter' ? { pathname: '/filter/[id]', params: { id } } : null;
+      kind === 'document' ? { pathname: '/document/[id]', params: { id } } : kind === 'list' ? { pathname: '/list/[id]', params: { id } } : kind === 'tag' ? { pathname: '/tag/[id]', params: { id } } : kind === 'filter' ? { pathname: '/filter/[id]', params: { id } } : null;
     if (kind === 'workspace') {
       setCurrentWorkspace(id);
       router.back();
@@ -133,7 +155,7 @@ export default function SearchScreen() {
         value={query}
         onChangeText={setQuery}
         autoFocus
-        placeholder="Zadania, listy, tagi, filtry, polecenia…"
+        placeholder="Zadania, dokumenty, listy, tagi, polecenia…"
         placeholderTextColor={p.muted}
         returnKeyType="search"
         autoCorrect={false}

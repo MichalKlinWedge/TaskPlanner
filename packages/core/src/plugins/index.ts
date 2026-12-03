@@ -5,3 +5,4 @@ export * from './payload.ts';
 export * from './rules.ts';
 export * from './template.ts';
 export * from './gitlab.ts';
+export * from './documents.ts';

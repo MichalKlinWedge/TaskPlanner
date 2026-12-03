@@ -30,6 +30,16 @@ import {
   ruleEvents,
 } from '../../../../packages/core/src/plugins/dispatch.ts';
 import { PLUGIN_EVENTS, PluginTaskState, type PluginEvent } from '../../../../packages/core/src/plugins/events.ts';
+import {
+  DOCUMENT_EVENT_PLUGINS,
+  documentDeliveryId,
+  documentOutboxEvents,
+  documentPayload,
+  documentRuleEvents,
+  isDocumentEvent,
+  PluginDocumentData,
+  type DocumentEvent,
+} from '../../../../packages/core/src/plugins/documents.ts';
 import { PluginTaskData, pluginPayload, requestDeliveryId, retryDelaySec, taskUrl } from '../../../../packages/core/src/plugins/payload.ts';
 import { afterSendArgs, isEmptyAfterSend, parsePluginRule, type PluginRule } from '../../../../packages/core/src/plugins/rules.ts';
 import { renderActionFields } from '../../../../packages/core/src/plugins/template.ts';
@@ -70,6 +80,8 @@ export interface DeliveryRow {
   rule_id: string | null;
   connection_id: string | null;
   task_id: string | null;
+  /** Zdarzenie dokumentu (M23) — wtedy bez `task_id`. */
+  document_id?: string | null;
   source: 'manual' | 'event' | 'schedule';
   events: string[];
   status: string;
@@ -279,6 +291,59 @@ async function queueEvents(deps: EngineDeps, rows: OutboxRow[]): Promise<number>
   return queued;
 }
 
+/**
+ * Zmiany dokumentów (M23) → wysyłki reguł zdarzeniowych osób, które widzą dokument (`plugin_document_rules`).
+ * Bez okna scalania: każda zmiana to osobna wysyłka (id z reguły, dokumentu i wiersza kolejki — powtórka nic nie dubluje),
+ * wysłana po opóźnieniu reguły.
+ */
+async function queueDocumentEvents(deps: EngineDeps, rows: OutboxRow[]): Promise<number> {
+  const { db } = deps;
+  const rulesByDoc = new Map<string, OwnedRule[]>();
+  let queued = 0;
+  for (const raw of rows) {
+    if (raw.table_name !== 'documents' && raw.table_name !== 'document_versions') continue;
+    const events = documentOutboxEvents(raw);
+    if (!events.length) continue;
+    if (!rulesByDoc.has(raw.row_id)) {
+      const found = (check(await db.rpc('plugin_document_rules', { p_document: raw.row_id }), 'plugin_document_rules') as RuleRow[] | null) ?? [];
+      rulesByDoc.set(
+        raw.row_id,
+        found.flatMap((r) => {
+          const rule = parsePluginRule(r as unknown as Record<string, unknown>);
+          return rule ? [{ rule, owner: r.scope_id }] : [];
+        }),
+      );
+    }
+    for (const { rule, owner } of rulesByDoc.get(raw.row_id)!) {
+      const matched = documentRuleEvents(rule, events, { fromIntegration: raw.origin === 'integration' });
+      if (!matched.length) continue;
+      const inserted = check(
+        await db
+          .from('plugin_deliveries')
+          .upsert(
+            {
+              id: documentDeliveryId(rule.id, raw.row_id, raw.id),
+              user_id: owner,
+              rule_id: rule.id,
+              connection_id: rule.connectionId,
+              task_id: null,
+              document_id: raw.row_id,
+              source: 'event',
+              events: matched,
+              status: 'pending',
+              next_attempt_at: new Date(Date.parse(raw.created_at) + ruleDelaySec(rule) * 1000).toISOString(),
+            },
+            { onConflict: 'id', ignoreDuplicates: true },
+          )
+          .select('id'),
+        'plugin_deliveries document',
+      ) as { id: string }[] | null;
+      queued += inserted?.length ?? 0;
+    }
+  }
+  return queued;
+}
+
 /** Nieprzetworzone wiersze `plugin_outbox` → `plugin_deliveries`; zwraca liczbę nowych wysyłek. */
 export async function processOutbox(deps: EngineDeps): Promise<number> {
   const { db } = deps;
@@ -292,6 +357,7 @@ export async function processOutbox(deps: EngineDeps): Promise<number> {
     if (!rows.length) break;
     queued += await queueRequests(deps, rows, now);
     queued += await queueEvents(deps, rows);
+    queued += await queueDocumentEvents(deps, rows);
     check(await db.from('plugin_outbox').update({ processed_at: now }).in('id', rows.map((r) => r.id)), 'plugin_outbox processed');
     if (rows.length < 200) break;
   }
@@ -383,6 +449,7 @@ async function settle(deps: EngineDeps, d: DeliveryRow, result: DeliveryResult, 
 
 /** Wysyłka zajęta przez `claim_plugin_deliveries` (stan `sending`, `attempts` już policzone). */
 export async function deliverOne(deps: EngineDeps, d: DeliveryRow): Promise<Outcome> {
+  if (d.document_id) return deliverDocument(deps, d);
   const { db } = deps;
   const now = (deps.now ?? (() => new Date()))();
   try {
@@ -454,6 +521,47 @@ export async function deliverOne(deps: EngineDeps, d: DeliveryRow): Promise<Outc
     }
     const note = result.ok && !result.skipped ? await afterSend(deps, d, options) : null;
     return await settle(deps, d, result, { payload, events, ...(note && { error: note }) }, connection.id);
+  } catch (error) {
+    deps.log?.(`wysyłka ${d.id}`, error);
+    return settle(deps, d, { ok: false, retryable: true, error: `Błąd serwera: ${(error as Error).message}` }, {}, null).catch(() => 'failed' as const);
+  }
+}
+
+/** Wysyłka zdarzenia dokumentu (M23): reguła nadal na nie odpowiada, dokument widoczny dla właściciela reguły, tylko webhook. */
+async function deliverDocument(deps: EngineDeps, d: DeliveryRow): Promise<Outcome> {
+  const { db } = deps;
+  const now = (deps.now ?? (() => new Date()))();
+  try {
+    if (!d.rule_id || !d.document_id || !d.connection_id) return await skip(deps, d, 'Niepełna wysyłka');
+    const rule = check(await db.from('plugin_rules').select(RULE_COLUMNS).eq('id', d.rule_id).maybeSingle(), 'plugin_rules') as RuleRow | null;
+    if (!rule || rule.deleted_at) return await skip(deps, d, 'Reguła usunięta');
+    const parsed = parsePluginRule(rule as unknown as Record<string, unknown>);
+    if (!parsed) return await skip(deps, d, 'Reguła wyłączona albo zmieniona');
+    const events = documentRuleEvents(parsed, d.events.filter(isDocumentEvent) as DocumentEvent[]);
+    if (!events.length) return await skip(deps, d, 'Reguła wyłączona albo zmieniona');
+    const connection = check(await db.from('plugin_connections').select('id, user_id, plugin, label, config, status, deleted_at').eq('id', d.connection_id).maybeSingle(), 'plugin_connections') as ConnectionRow | null;
+    if (!connection || connection.deleted_at || connection.user_id !== d.user_id) return await skip(deps, d, 'Połączenie usunięte');
+    if (connection.status !== 'active') return await skip(deps, d, `Połączenie „${connection.label}” jest wyłączone`);
+    if (!DOCUMENT_EVENT_PLUGINS.includes(connection.plugin)) return await skip(deps, d, 'Ta integracja nie wysyła zdarzeń dokumentów (tylko webhook)');
+    const def: PluginDef | null = pluginDef(connection.plugin);
+    const runtime = RUNTIMES[connection.plugin];
+    if (!def || !runtime) return await settle(deps, d, { ok: false, retryable: false, error: `Nieznany plugin ${connection.plugin}` }, {}, null);
+    const raw = check(await db.rpc('plugin_document_context', { p_document: d.document_id, p_user: d.user_id }), 'plugin_document_context');
+    if (!raw) return await skip(deps, d, 'Brak dostępu do dokumentu');
+    const document = PluginDocumentData.safeParse(raw);
+    if (!document.success) return await settle(deps, d, { ok: false, retryable: false, error: 'Nieczytelny dokument' }, {}, null);
+    if (document.data.deletedAt) return await skip(deps, d, 'Dokument w koszu');
+    const config = def.configSchema.safeParse(connection.config);
+    if (!config.success) return await settle(deps, d, { ok: false, retryable: false, error: 'Niepoprawna konfiguracja połączenia' }, {}, null);
+    const secretText = check(await db.rpc('plugin_secret_get', { p_connection: connection.id }), 'plugin_secret_get') as string | null;
+    const secrets = secretText ? (JSON.parse(secretText) as Record<string, string>) : null;
+    if (!secrets) return await settle(deps, d, { ok: false, retryable: false, error: 'Brak sekretu połączenia — dodaj połączenie ponownie' }, {}, null);
+    const payload = documentPayload({ id: d.id, events, sentAt: now.toISOString(), rule: { id: rule.id, name: rule.name }, document: document.data, appUrl: deps.appUrl });
+    const result = await runtime.deliver(
+      { config: config.data, secrets, net: deps.net, now: deps.now ?? (() => new Date()) },
+      { id: d.id, payload: payload as never, fields: {}, link: null, retry: d.attempts > 1 },
+    );
+    return await settle(deps, d, result, { payload, events }, connection.id);
   } catch (error) {
     deps.log?.(`wysyłka ${d.id}`, error);
     return settle(deps, d, { ok: false, retryable: true, error: `Błąd serwera: ${(error as Error).message}` }, {}, null).catch(() => 'failed' as const);

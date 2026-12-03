@@ -29,6 +29,7 @@ import {
   pluginRuleSaveOps,
   pluginTriggerSummary,
   RULE_EVENTS,
+  isDocumentEvent,
   rulePreview,
   SAMPLE_TASK,
   TASK_STATUS,
@@ -523,6 +524,9 @@ function EventFields({ draft, setDraft }: { draft: RuleDraftState; setDraft: (d:
             </label>
           ))}
         </div>
+        {draft.events.some(isDocumentEvent) ? (
+          <p className="text-xs text-[var(--muted)]">Zdarzenia dokumentów wysyła tylko webhook (ładunek z obiektem „document”); filtr poniżej dotyczy wyłącznie zadań.</p>
+        ) : null}
       </fieldset>
       <div>
         <p className="mb-1 text-xs font-medium">Tylko zadania pasujące do filtra (bez filtra — wszystkie)</p>
@@ -692,6 +696,7 @@ interface DeliveryRow {
   rule_id: string | null;
   connection_id: string | null;
   task_id: string | null;
+  document_id: string | null;
   source: string;
   events: string[] | null;
   status: keyof typeof DELIVERY_STATUS;
@@ -702,10 +707,11 @@ interface DeliveryRow {
   created_at: string;
   sent_at: string | null;
   title: string | null;
+  document_title?: string | null;
   external_url: string | null;
 }
 
-const DELIVERY_COLUMNS = "id, rule_id, connection_id, task_id, source, events, status, attempts, next_attempt_at, http_status, error, created_at, sent_at, external_url, title:payload->task->>title";
+const DELIVERY_COLUMNS = "id, rule_id, connection_id, task_id, document_id, source, events, status, attempts, next_attempt_at, http_status, error, created_at, sent_at, external_url, title:payload->task->>title, document_title:payload->document->>title";
 const TONE: Record<"muted" | "ok" | "error", string> = {
   muted: "text-[var(--muted)]",
   ok: "text-green-700 dark:text-green-300",
@@ -768,7 +774,7 @@ function DeliveryList({
   onRetry: (id: string) => void;
   detailed?: boolean;
 }) {
-  const { openTask } = useAppEnv();
+  const { openTask, openDocument } = useAppEnv();
   const ruleName = (id: string | null) => rules.find((r) => r.id === id)?.name;
   const connectionLabel = (id: string | null) => connections.find((c) => c.id === id)?.label;
   return (
@@ -778,7 +784,7 @@ function DeliveryList({
         return (
           <li key={d.id} className="flex flex-wrap items-baseline gap-x-2 gap-y-1 p-2 text-sm">
             <span className={`text-xs font-medium ${TONE[status.tone]}`}>{status.label}</span>
-            <span className="min-w-0 flex-1 truncate">{d.title ?? "(zadanie)"}</span>
+            <span className="min-w-0 flex-1 truncate">{d.title ?? (d.document_title ? `📄 ${d.document_title}` : "(zadanie)")}</span>
             <span className="text-xs text-[var(--muted)]">
               {ruleName(d.rule_id) ?? connectionLabel(d.connection_id) ?? ""} · {dateTime(d.sent_at ?? d.created_at)}
               {d.status === "pending" && d.attempts > 0 && d.next_attempt_at ? ` · próba ${d.attempts + 1} o ${dateTime(d.next_attempt_at)}` : ""}
@@ -805,6 +811,13 @@ function DeliveryList({
                     {" · "}
                     <button type="button" className="text-[var(--accent)] underline" onClick={() => openTask(d.task_id)}>
                       zadanie
+                    </button>
+                  </>
+                ) : d.document_id ? (
+                  <>
+                    {" · "}
+                    <button type="button" className="text-[var(--accent)] underline" onClick={() => openDocument(d.document_id)}>
+                      dokument
                     </button>
                   </>
                 ) : null}

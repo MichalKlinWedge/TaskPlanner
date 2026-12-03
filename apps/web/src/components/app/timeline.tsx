@@ -30,6 +30,8 @@ import {
   contrastRatio,
   daysBetween,
   dependencyErrorText,
+  documentFromRow,
+  documentTimeline,
   dayMonth,
   isOpen,
   plural,
@@ -38,6 +40,7 @@ import {
   removeDependencyOps,
   shiftProjectOps,
   TASK_STATUS,
+  taskDocumentFromRow,
   timelineChangeOps,
   timelineFileName,
   timelineGridSheet,
@@ -57,6 +60,7 @@ import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRe
 
 import { listEditable, type AppData } from "@/lib/app-data";
 import { useDependencies } from "@/lib/dependencies";
+import { useLocalQuery } from "@/lib/local-store";
 import { GANTT_PL } from "@/lib/gantt-locale";
 import { useRoute } from "@/lib/route";
 
@@ -78,7 +82,10 @@ const DONE_KEY = "tp-timeline-done";
 const CRITICAL_KEY = "tp-timeline-critical";
 const WIDTHS_KEY = "tp-timeline-widths";
 const ADD_PROJECT_KEY = "tp-timeline-add-project";
+type DocRow = Record<string, string | number | null>;
 const PROJECT = "p:";
+/** Kamień milowy dokumentu (M23): wiersz `d:<id dokumentu>` pod projektem — tylko do podglądu. */
+const DOC = "d:";
 /** Wysokość wiersza osi (`cellHeight` SVAR) — też dla pasów ścieżki krytycznej na wykresie. */
 const ROW_HEIGHT = 34;
 
@@ -436,7 +443,7 @@ interface Latest {
 }
 
 export function TimelineScreen({ data, ctx, active }: { data: AppData; ctx: ViewContext; active: boolean }) {
-  const { store: tabStore, openTask, openTaskId, select, settings, userId } = useAppEnv();
+  const { store: tabStore, openTask, openTaskId, openDocument, select, settings, userId } = useAppEnv();
   const { run, notify } = useTaskActions();
   const [, navigate] = useRoute();
   const deps = useDependencies(tabStore);
@@ -520,6 +527,14 @@ export function TimelineScreen({ data, ctx, active }: { data: AppData; ctx: View
     [data.lists, workspaceId],
   );
   const projects = useMemo(() => visibleProjects(allProjects, hidden), [allProjects, hidden]);
+  // Dokumenty projektów (M23): termin dokumentu = kamień milowy w wierszu projektu, „wymaga” z terminem po początku zadania = naruszenie.
+  const docRows = useLocalQuery<DocRow>(tabStore, "select * from documents where deleted_at is null and due_date is not null", [], ["documents"]).rows;
+  const docLinkRows = useLocalQuery<DocRow>(tabStore, "select * from task_documents where deleted_at is null and role = 'requires' and waived_at is null", [], ["task_documents"]).rows;
+  const docTimeline = useMemo(
+    () => documentTimeline({ documents: docRows.map(documentFromRow), links: docLinkRows.map(taskDocumentFromRow), tasks: data.tasks, projectIds: new Set(projects.map((p) => p.id)) }),
+    [docRows, docLinkRows, data.tasks, projects],
+  );
+  const docTitle = (id: string) => docRows.find((r) => r.id === id)?.title ?? "?";
   // Ukryty widok nie przelicza osi; po powrocie przelicza ją tylko, gdy dane się zmieniły (inaczej SVAR
   // nie dostaje nowych tablic i nic nie rysuje — przełączenie < 150 ms).
   // Zapas ścieżki krytycznej w dniach roboczych z ustawień („Godziny pracy”).
@@ -617,6 +632,7 @@ export function TimelineScreen({ data, ctx, active }: { data: AppData; ctx: View
 
   const { ganttTasks, barless, branch } = useMemo(() => {
     const kinds = new Map(model.rows.map((r) => [r.id, r.kind]));
+    const docLate = new Set(docTimeline.violations.map((v) => v.taskId));
     // Darmowy SVAR nie ma wierszy bez dat: zadanie bez terminu (z podzadaniami z terminem) i pusty
     // projekt dostają zakres potomków albo dzisiejszy dzień — bez przeciągania (`update-task` blokuje).
     // Wiersz bez żadnej daty (ani własnej, ani potomków) ma pasek ukryty (`barless`).
@@ -646,14 +662,18 @@ export function TimelineScreen({ data, ctx, active }: { data: AppData; ctx: View
         end: toDate(addDays(shown.get(r.id)?.end ?? today, 1)),
         progress: r.progress,
         open: !closed.has(id),
-        violated: r.violated,
+        violated: r.violated || docLate.has(r.id),
         done: r.done,
         ...(showCritical ? { critical: r.critical, feeds: r.feeds, float: r.float, criticalBranch: branch.has(r.id) } : {}),
         ...(none ? { barless: true } : {}),
       };
     });
+    for (const m of docTimeline.milestones) {
+      if (kinds.get(m.projectId) !== "project") continue;
+      ganttTasks.push({ id: `${DOC}${m.documentId}`, parent: `${PROJECT}${m.projectId}`, text: `📄 ${m.title}`, type: "milestone", start: toDate(m.date), end: toDate(m.date), progress: m.done ? 100 : 0, done: m.done });
+    }
     return { ganttTasks, barless, branch: [...branch] };
-  }, [model.rows, closed, today, showCritical]);
+  }, [model.rows, closed, today, showCritical, docTimeline]);
 
   // Ścieżka krytyczna: czerwonawe tło całych wierszy krytycznych, jaśniejsze — zadań prowadzących do niej zależnościami
   // (`feeds`). W siatce — wiersz SVAR (`.wx-row[data-id]`); wykres nie ma elementów wierszy, więc pasy rysuje warstwa
@@ -741,6 +761,10 @@ export function TimelineScreen({ data, ctx, active }: { data: AppData; ctx: View
       for (const action of ["add-task", "delete-task", "move-task", "copy-task", "indent-task", "update-link"] as const) gantt.intercept(action, () => false);
       gantt.intercept("show-editor", (ev: { id: string | number | null }) => {
         const id = ev.id === null ? null : String(ev.id);
+        if (id?.startsWith(DOC)) {
+          openDocument(id.slice(DOC.length));
+          return false;
+        }
         if (id && !id.startsWith(PROJECT)) {
           select(id);
           openTask(id);
@@ -753,6 +777,7 @@ export function TimelineScreen({ data, ctx, active }: { data: AppData; ctx: View
       gantt.on("select-task", (ev: { id: string | number; toggle?: boolean; range?: boolean }) => {
         const id = String(ev.id);
         if (typeof ev.toggle !== "boolean" || ev.toggle || ev.range) return;
+        if (id.startsWith(DOC)) return openDocument(id.slice(DOC.length));
         if (id.startsWith(PROJECT)) {
           exitFull();
           return navigate({ view: "list", id: id.slice(PROJECT.length) });
@@ -772,6 +797,8 @@ export function TimelineScreen({ data, ctx, active }: { data: AppData; ctx: View
       });
 
       gantt.intercept("update-task", (ev: { id: string | number; task: Partial<ITask>; diff?: number; inProgress?: boolean; eventSource?: string }) => {
+        // Kamień milowy dokumentu — termin zmienia się w panelu dokumentu.
+        if (String(ev.id).startsWith(DOC)) return false;
         // Przesunięcia wyliczone przez SVAR (podzadania projektu, zakres projektu) i podgląd w trakcie przeciągania.
         if (ev.inProgress || ev.eventSource) return true;
         if (!ev.task.start && !ev.task.end) return false; // np. uchwyt postępu — postęp wynika z ukończonych
@@ -947,6 +974,24 @@ export function TimelineScreen({ data, ctx, active }: { data: AppData; ctx: View
                 </span>
                 <button type="button" className="text-[var(--accent)] hover:underline" onClick={() => fix(v.dependency.successorId, v.days)}>
                   Popraw
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      {docTimeline.violations.length ? (
+        <section className="rounded-md border border-[var(--danger)]/40 bg-red-50 p-2 text-xs dark:bg-red-950/30" aria-label="Dokumenty po początku zadań" data-testid="timeline-doc-violations">
+          <h2 className="mb-1 font-semibold text-[var(--danger)]">📄 {plural(docTimeline.violations.length, ["zadanie czeka", "zadania czekają", "zadań czeka"])} na dokument z późniejszym terminem</h2>
+          <ul className="flex flex-col gap-0.5">
+            {docTimeline.violations.map((v) => (
+              <li key={`${v.taskId}:${v.documentId}`} className="flex flex-wrap items-center gap-x-2">
+                <span>
+                  „{titleOf(v.taskId)}” zaczyna się {plural(v.days, ["dzień", "dni", "dni"])} przed terminem dokumentu „{docTitle(v.documentId)}”
+                </span>
+                <button type="button" className="text-[var(--accent)] hover:underline" onClick={() => openDocument(v.documentId)}>
+                  Otwórz dokument
                 </button>
               </li>
             ))}

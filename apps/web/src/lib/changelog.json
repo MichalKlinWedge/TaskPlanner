@@ -1,4 +1,5 @@
 [
+  {"version":"0.56.0.0","kind":"y","date":"2026-12-03","title":"Dokumenty: integracje reagują na nowy dokument, nową wersję i zmianę statusu, terminy dokumentów na osi czasu, AI streszcza wątek maili i proponuje z nich zadania, na telefonie dokumenty w wyszukiwarce, znacznik brakujących dokumentów i historia zmian dokumentu"},
   {"version":"0.55.0.0","kind":"y","date":"2026-12-03","title":"Dokumenty: filtr zadań po dokumentach, dokumenty w kopii zapasowej i eksporcie przestrzeni, kosz dokumentów z usuwaniem na stałe, powiadomienia o nowej wersji, statusie, gotowym dokumencie i kończącej się ważności, krok „Brakujące dokumenty” w przeglądzie tygodnia, dokumenty w palecie oraz rejestr XLSX i ZIP folderu"},
   {"version":"0.54.0.0","kind":"y","date":"2026-12-03","title":"Zaproszenia: przy każdym zaproszonym adresie widać, czy ta osoba założyła konto i kiedy ostatnio się zalogowała"},
   {"version":"0.53.0.0","kind":"y","date":"2026-12-03","title":"Zaproszenia: administrator może pozwolić innym osobom zapraszać do aplikacji (tylko dokładne adresy, do 20 na dobę, każdy widzi własne wpisy)"},
