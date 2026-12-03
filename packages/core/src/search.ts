@@ -10,7 +10,7 @@ import { compareText } from './format.ts';
 import { normalizeWord } from './quick-add.ts';
 import type { ViewTask } from './views.ts';
 
-export type SearchKind = 'task' | 'list' | 'workspace' | 'tag' | 'filter' | 'view' | 'action';
+export type SearchKind = 'task' | 'document' | 'list' | 'workspace' | 'tag' | 'filter' | 'view' | 'action';
 
 export interface SearchItem {
   id: string;
@@ -168,6 +168,22 @@ export function highlightParts(title: string, ranges: readonly (readonly [number
   if (at < title.length || !parts.length) parts.push({ text: title.slice(at), hit: false });
   return parts;
 }
+
+/**
+ * Dokument projektu (M23, D5) jako pozycja wyszukiwarki: id `document:<id>`, tytuł, sygnatura, temat i nadawca
+ * maila jako słowa kluczowe, folder w miejscu listy; nieaktualny — niżej w wynikach.
+ */
+export const documentSearchItem = (
+  doc: { id: string; title: string; number: string | null; status: string; email: { subject: string; from: string | null } | null },
+  folderName?: string,
+): SearchItem => ({
+  id: `document:${doc.id}`,
+  kind: 'document',
+  title: doc.title,
+  listName: folderName,
+  keywords: [doc.number, doc.email?.subject !== doc.title ? doc.email?.subject : null, doc.email?.from].filter((k): k is string => !!k),
+  closed: doc.status === 'obsolete',
+});
 
 /** Zadanie jako pozycja wyszukiwarki (nazwy tagów i listy z lokalnej bazy). */
 export const taskSearchItem = (task: ViewTask, extra: { description?: string | null; listName?: string; tagNames?: readonly string[] } = {}): SearchItem => ({

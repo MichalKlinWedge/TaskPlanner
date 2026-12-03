@@ -31,6 +31,7 @@ import {
   headerSortPatch,
   sortSection,
   withCompleted,
+  withDocInfo,
   type ViewContext,
   type ViewTask,
 } from '../views.ts';
@@ -601,5 +602,39 @@ describe('chipy filtrów', () => {
     expect(isEmptyFilter({})).toBe(true);
     expect(isEmptyFilter({ hasTime: false })).toBe(false);
     expect(FilterQuery.safeParse(DUE_PRESETS.overdue).success).toBe(true);
+  });
+});
+
+describe('filtr „Dokumenty” (M23)', () => {
+  const a = task({ id: 'a' });
+  const b = task({ id: 'b' });
+  const c = task({ id: 'c' });
+  const cache = new WeakMap<ViewTask, ViewTask>();
+  const info = new Map([
+    ['a', { linked: 2, missing: 1 }],
+    ['b', { linked: 1, missing: 0 }],
+  ]);
+
+  it('missing / any / none po `docs`, chip i pusty filtr', () => {
+    const tasks = withDocInfo([a, b, c], info, cache);
+    expect(ids(applyFilter(tasks, { documents: 'missing' }, ctx.today))).toEqual(['a']);
+    expect(ids(applyFilter(tasks, { documents: 'any' }, ctx.today))).toEqual(['a', 'b']);
+    expect(ids(applyFilter(tasks, { documents: 'none' }, ctx.today))).toEqual(['c']);
+    expect(filterChips({ documents: 'missing' })).toEqual([{ field: 'documents', label: 'Dokumenty: brakuje dokumentu' }]);
+    expect(isEmptyFilter({ documents: 'any' })).toBe(false);
+    expect(FilterQuery.parse({ documents: 'none' })).toEqual({ documents: 'none' });
+  });
+
+  it('withDocInfo: zadania bez dokumentów zostają tymi samymi obiektami, kopie z tymi samymi liczbami też', () => {
+    const first = withDocInfo([a, b, c], info, cache);
+    const again = withDocInfo([a, b, c], new Map(info), cache);
+    expect(first[2]).toBe(c);
+    expect(again[0]).toBe(first[0]);
+    expect(first[0]!.docs).toEqual({ linked: 2, missing: 1 });
+    const changed = withDocInfo([a, b, c], new Map([['a', { linked: 2, missing: 0 }]]), cache);
+    expect(changed[0]).not.toBe(first[0]);
+    expect(changed[1]).toBe(b);
+    const empty = [a, b, c];
+    expect(withDocInfo(empty, new Map(), cache)).toBe(empty);
   });
 });

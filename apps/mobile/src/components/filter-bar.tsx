@@ -3,7 +3,7 @@
  * zmienia, „×” usuwa), „+ Filtr” dodaje kolejny, „Wyczyść” zdejmuje wszystkie. Wybór w arkuszach
  * `pickOption` / `pickMany`; opis warunków i gotowe zakresy terminu z `core`. Z `save` — „Zapisz jako filtr” (`saved_filters`).
  */
-import { ASSIGNEE_CREATOR, ASSIGNEE_CREATOR_LABEL, collaboratorsByStatus, collaboratorsForWorkspace, DUE_PRESETS, duePreset, filterChips, isEmptyFilter, keyBetween, PRIORITY, tagsForWorkspace, TASK_STATUS, uuidv7, type DuePreset, type FilterQuery, type Priority, type TaskStatus } from '@taskplanner/core';
+import { ASSIGNEE_CREATOR, ASSIGNEE_CREATOR_LABEL, collaboratorsByStatus, collaboratorsForWorkspace, DUE_PRESETS, duePreset, FILTER_DOCUMENTS, filterChips, isEmptyFilter, keyBetween, PRIORITY, tagsForWorkspace, TASK_STATUS, uuidv7, type DuePreset, type FilterQuery, type Priority, type TaskStatus } from '@taskplanner/core';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -14,7 +14,7 @@ import { useTaskActions } from './actions';
 import { pickMany, pickOption } from './pickers';
 import { usePalette } from './ui';
 
-export type FilterField = 'tags' | 'priorities' | 'lists' | 'statuses' | 'assignees' | 'due' | 'hasTime';
+export type FilterField = 'tags' | 'priorities' | 'lists' | 'statuses' | 'assignees' | 'due' | 'hasTime' | 'documents';
 
 const FIELD_LABEL: Record<FilterField, string> = {
   tags: 'Tagi',
@@ -24,6 +24,7 @@ const FIELD_LABEL: Record<FilterField, string> = {
   assignees: 'Odpowiedzialny',
   due: 'Termin',
   hasTime: 'Godzina',
+  documents: 'Dokumenty',
 };
 
 const orUndefined = <T,>(values: T[]): T[] | undefined => (values.length ? values : undefined);
@@ -106,6 +107,14 @@ export function FilterBar({ query, onChange, hide = [], save }: { query: FilterQ
           { label: 'Bez godziny', value: false, selected: query.hasTime === false },
         ]);
         if (v !== undefined) set({ hasTime: v });
+        return;
+      }
+      case 'documents': {
+        const v = await pickOption<NonNullable<FilterQuery['documents']>>(
+          'Dokumenty',
+          (Object.keys(FILTER_DOCUMENTS) as NonNullable<FilterQuery['documents']>[]).map((k) => ({ label: FILTER_DOCUMENTS[k], value: k, selected: query.documents === k })),
+        );
+        if (v) set({ documents: v });
         return;
       }
     }

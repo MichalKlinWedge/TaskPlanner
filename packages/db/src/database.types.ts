@@ -1542,6 +1542,9 @@ isOneToOne: false
 "pulled_readonly_tables":
 { Args: Record<PropertyKey, never>; Returns: (string)[]
                            },
+"purge_documents":
+{ Args: { "p_ids": (string)[] }; Returns: Json
+                           },
 "purge_tasks":
 { Args: { "p_ids": (string)[] }; Returns: Json
                            },

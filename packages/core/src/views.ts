@@ -53,6 +53,37 @@ export interface ViewTask {
   canvasPos?: { col: number; row: number } | null;
   /** „Wynika z” w widoku „Karteczki”: id zadań-źródeł (`tasks.derived_from`); brak / `null` = brak. */
   derivedFrom?: readonly string[] | null;
+  /**
+   * Dokumenty projektu (M23): powiązania i brakujące „wymaga” — dokłada aplikacja z osobnego zapytania
+   * (`withDocInfo`), bo dokumenty zmieniają się niezależnie od zadań; brak = bez powiązań.
+   */
+  docs?: TaskDocInfo;
+}
+
+/** Dokumenty zadania: liczba powiązań (każda rola) i brakujących dokumentów (core `documentGate`). */
+export interface TaskDocInfo {
+  linked: number;
+  missing: number;
+}
+
+/**
+ * Zadania z dołożonym `docs` (filtr „Dokumenty”, znacznik 📄). Zadanie bez zmiany zostaje tym samym obiektem
+ * (`cache` trzyma kopie z dokumentami), więc widoki nie liczą wszystkiego od nowa; bez żadnych powiązań — ta sama tablica.
+ */
+export function withDocInfo(tasks: ViewTask[], info: ReadonlyMap<string, TaskDocInfo>, cache: WeakMap<ViewTask, ViewTask>): ViewTask[] {
+  if (!info.size) return tasks;
+  let changed = false;
+  const out = tasks.map((t) => {
+    const docs = info.get(t.id);
+    if (!docs) return t;
+    const prev = cache.get(t);
+    changed = true;
+    if (prev?.docs && prev.docs.linked === docs.linked && prev.docs.missing === docs.missing) return prev;
+    const next = { ...t, docs };
+    cache.set(t, next);
+    return next;
+  });
+  return changed ? out : tasks;
 }
 
 export interface ViewContext {
@@ -465,6 +496,8 @@ export const FilterQuery = z.object({
     .optional(),
   /** `true` = tylko z godziną, `false` = tylko całodniowe. */
   hasTime: z.boolean().optional(),
+  /** Dokumenty projektu (M23): `missing` = brakuje wymaganego, `any` = powiązane z dowolnym, `none` = bez dokumentów. */
+  documents: z.enum(['missing', 'any', 'none']).optional(),
 });
 export type FilterQuery = z.infer<typeof FilterQuery>;
 
@@ -490,6 +523,9 @@ export function matchesFilter(query: FilterQuery, today: LocalDate): (task: View
     if (due?.kind === 'any' && !t.dueDate) return false;
     if (due?.kind === 'range' && (!t.dueDate || (from && t.dueDate < from) || (to && t.dueDate > to))) return false;
     if (query.hasTime !== undefined && (t.dueTime !== null) !== query.hasTime) return false;
+    if (query.documents === 'missing' && !t.docs?.missing) return false;
+    if (query.documents === 'any' && !t.docs?.linked) return false;
+    if (query.documents === 'none' && t.docs?.linked) return false;
     return true;
   };
 }
@@ -557,8 +593,16 @@ export function filterChips(query: FilterQuery, names: { lists?: ReadonlyMap<str
     chips.push({ field: 'due', label: `Termin: ${label}` });
   }
   if (query.hasTime !== undefined) chips.push({ field: 'hasTime', label: query.hasTime ? 'Z godziną' : 'Bez godziny' });
+  if (query.documents) chips.push({ field: 'documents', label: `Dokumenty: ${FILTER_DOCUMENTS[query.documents].toLowerCase()}` });
   return chips;
 }
+
+/** Warunek „Dokumenty” filtra (M23). */
+export const FILTER_DOCUMENTS: Record<NonNullable<FilterQuery['documents']>, string> = {
+  missing: 'Brakuje dokumentu',
+  any: 'Z dokumentami',
+  none: 'Bez dokumentów',
+};
 
 /** Filtr bez warunków (pusty obiekt) — widok bez filtrowania. */
 export const isEmptyFilter = (query: FilterQuery): boolean => Object.values(query).every((v) => v === undefined);

@@ -90,6 +90,8 @@ export interface WeeklyReview {
   projectsWithoutNext: ReviewList[];
   /** 4. „Oczekuje” dłużej niż `WAITING_DAYS`. */
   waiting: { task: ViewTask; days: number }[];
+  /** 4a. Otwarte zadania, którym brakuje wymaganego dokumentu (M23; `ViewTask.docs`) — najpierw z terminem. */
+  missingDocuments: ViewTask[];
   /** 5. Nadchodzący tydzień (obok wydarzenia kalendarza). */
   upcoming: UpcomingView;
   /** 6. Nawyki — ostatnie 7 dni. */
@@ -121,6 +123,9 @@ export function weeklyReview(
       .map((task) => ({ task, days: sinceStatus(task) }))
       .filter((w) => w.days > WAITING_DAYS)
       .sort((a, b) => b.days - a.days),
+    missingDocuments: open
+      .filter((t) => (t.docs?.missing ?? 0) > 0)
+      .sort((a, b) => (a.dueDate ?? '9999') < (b.dueDate ?? '9999') ? -1 : (a.dueDate ?? '9999') > (b.dueDate ?? '9999') ? 1 : b.docs!.missing - a.docs!.missing),
     upcoming: selectUpcoming(tasks, ctx, { days: 7 }),
     habits: tasks
       .filter((t) => t.kind === 'habit' && isOpen(t) && t.recurrence?.mode === 'schedule')

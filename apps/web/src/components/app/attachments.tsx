@@ -53,7 +53,7 @@ interface AttachmentsApi {
   /** Zawartość wysłanego pliku (eksport przestrzeni) — z pamięci podręcznej albo Storage, bez zapamiętywania. */
   readFile: (storagePath: string) => Promise<Blob>;
   /** Pliki z importu przestrzeni: id i ścieżki z planu importu, wysyłka w tle zwykłą kolejką. */
-  restoreFiles: (files: readonly { id: string; taskId: string; storagePath: string; name: string; mime: string; data: Blob }[]) => Promise<void>;
+  restoreFiles: (files: readonly { id: string; taskId: string; documentId?: string; sha256?: string | null; storagePath: string; name: string; mime: string; data: Blob }[]) => Promise<void>;
 }
 
 const Ctx = createContext<AttachmentsApi | null>(null);

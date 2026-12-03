@@ -15,7 +15,7 @@ import { addBoardColumnOps, BOARD_BY, type BoardColumnDef, type TaskOp, boardCol
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 import { listEditable, type AppData } from "@/lib/app-data";
-import { confirmDocGate, useDocGates } from "@/lib/doc-gate";
+import { confirmDocGate } from "@/lib/doc-gate";
 
 import { useAppEnv } from "./app-env";
 import { keyForTaskPanel } from "./full-view";
@@ -74,7 +74,7 @@ const Card = memo(function Card({ task, column, by, today, tags, listName, paren
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: cardId(column, task.id), data: { taskId: task.id, column } satisfies CardData, disabled: { draggable: readOnly } });
   const color = PRIORITY[task.priority]?.color ?? PRIORITY[4].color;
   const overdue = isOpen(task) && task.dueDate !== null && task.dueDate < today;
-  const docsMissing = useDocGates().get(task.id) ?? 0;
+  const docsMissing = task.docs?.missing ?? 0;
   return (
     <li
       ref={setNodeRef}

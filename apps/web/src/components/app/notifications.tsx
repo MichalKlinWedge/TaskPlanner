@@ -43,7 +43,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { parseSettings } from "@/lib/app-data";
 import { useLocalQuery } from "@/lib/local-store";
-import { dismissNotifications, undismissNotifications, markNotificationsRead, requestOpenTask, requestReminderDone, snoozeReminderNotification, useNotifications } from "@/lib/notifications";
+import { dismissNotifications, undismissNotifications, markNotificationsRead, requestOpenDocument, requestOpenTask, requestReminderDone, snoozeReminderNotification, useNotifications } from "@/lib/notifications";
 import { browserDeviceId } from "@/lib/push";
 import { routeHash } from "@/lib/route";
 
@@ -69,6 +69,10 @@ const ICON: Record<AppNotification["kind"], string> = {
   calendar_error: "📆",
   ai_error: "✨",
   storage_quota: "📦",
+  document_version: "📄",
+  document_status: "📄",
+  document_ready: "✅",
+  document_expiring: "⏳",
   reminder: "⏰",
 };
 
@@ -76,6 +80,7 @@ const ICON: Record<AppNotification["kind"], string> = {
 function openTarget(n: AppNotification) {
   const target = notificationTarget(n);
   if (target.kind === "task") requestOpenTask(target.taskId);
+  else if (target.kind === "document") requestOpenDocument(target.documentId);
   else if (target.kind === "workspace") window.location.assign(routeHash({ view: "manage" }));
   else if (target.kind === "deliveries") window.location.assign(routeHash({ view: "deliveries" }));
   else if (target.kind === "settings") window.location.assign(routeHash({ view: "settings", id: target.section }));

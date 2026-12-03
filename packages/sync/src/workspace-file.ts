@@ -36,7 +36,7 @@ function strings(value: unknown, out: Set<string> = new Set()): Set<string> {
   return out;
 }
 
-/** Plik przestrzeni bez zawartości załączników; kosz (zadania i listy) pominięty. */
+/** Plik przestrzeni bez zawartości załączników i plików wersji; kosz (zadania, listy, dokumenty) pominięty. */
 export async function exportWorkspace(query: BackupQuery, input: WorkspaceExportInput): Promise<WorkspaceFile> {
   const { workspaceId, userId } = input;
   const read = async (table: WorkspaceFileTable | 'workspaces', where: string, params: string[]): Promise<Row[]> =>
@@ -51,6 +51,11 @@ export async function exportWorkspace(query: BackupQuery, input: WorkspaceExport
   tables.tasks = await read('tasks', `id in (${inWorkspace})`, [workspaceId]);
   for (const table of TASK_CHILDREN) tables[table] = await read(table, `task_id in (${inWorkspace})`, [workspaceId]);
   tables.task_dependencies = await read('task_dependencies', `predecessor_id in (${inWorkspace}) and successor_id in (${inWorkspace})`, [workspaceId, workspaceId]);
+  // Dokumenty projektu (M23): foldery i dokumenty przestrzeni, ich wersje, powiązania z jej zadaniami.
+  tables.doc_folders = await read('doc_folders', 'scope_id = ?', [workspaceId]);
+  tables.documents = await read('documents', 'scope_id = ?', [workspaceId]);
+  tables.document_versions = await read('document_versions', 'document_id in (select id from documents where scope_id = ? and deleted_at is null)', [workspaceId]);
+  tables.task_documents = await read('task_documents', `task_id in (${inWorkspace})`, [workspaceId]);
 
   // Filtry konta, które dotyczą tej przestrzeni albo jej list.
   const places = new Set([workspaceId, ...tables.lists.map((l) => String(l.id))]);

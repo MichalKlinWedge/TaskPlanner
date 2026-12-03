@@ -13,9 +13,14 @@ export interface PurgeOptions {
 }
 
 /** Ile zadań zniknęło z serwera. Błąd serwera ma `code` (`TP003`, `TP007`) — tekst: core `purgeErrorText`. */
-export async function purgeTasks(client: SupabaseClient, ids: readonly string[], { sync, onError, bucket = 'attachments' }: PurgeOptions): Promise<number> {
+export const purgeTasks = (client: SupabaseClient, ids: readonly string[], options: PurgeOptions): Promise<number> => purgeRows(client, 'purge_tasks', ids, options);
+
+/** Dokumenty z kosza (M23, `purge_documents`): z wersjami, powiązaniami i plikami — jak zadania. */
+export const purgeDocuments = (client: SupabaseClient, ids: readonly string[], options: PurgeOptions): Promise<number> => purgeRows(client, 'purge_documents', ids, options);
+
+async function purgeRows(client: SupabaseClient, rpc: 'purge_tasks' | 'purge_documents', ids: readonly string[], { sync, onError, bucket = 'attachments' }: PurgeOptions): Promise<number> {
   await sync();
-  const { data, error } = await client.rpc('purge_tasks', { p_ids: ids });
+  const { data, error } = await client.rpc(rpc, { p_ids: ids });
   if (error) throw Object.assign(new Error(error.message), { code: error.code });
   const { purged = [], files = [] } = (data ?? {}) as { purged?: string[]; files?: string[] };
   const cleanUp = async () => {

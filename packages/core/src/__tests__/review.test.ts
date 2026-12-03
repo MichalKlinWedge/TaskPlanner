@@ -215,3 +215,15 @@ describe('asystent przeglądu (Etap 9)', () => {
     expect(REVIEW_ACTION.someday).toEqual({ key: '5', label: 'Kiedyś', icon: 'Kiedyś' });
   });
 });
+
+describe('przegląd tygodnia: brakujące dokumenty (M23)', () => {
+  it('otwarte zadania z brakami, najpierw z bliższym terminem', () => {
+    const tasks = [
+      task({ id: 'bez-terminu', docs: { linked: 1, missing: 1 } }),
+      task({ id: 'jutro', dueDate: '2026-11-19', docs: { linked: 2, missing: 2 } }),
+      task({ id: 'kompletne', docs: { linked: 1, missing: 0 } }),
+      task({ id: 'zrobione', status: 'done', docs: { linked: 1, missing: 1 } }),
+    ];
+    expect(weeklyReview({ tasks, lists: [] }, ctx).missingDocuments.map((t) => t.id)).toEqual(['jutro', 'bez-terminu']);
+  });
+});

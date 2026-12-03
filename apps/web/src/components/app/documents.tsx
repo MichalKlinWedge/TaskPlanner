@@ -60,6 +60,7 @@ import { useWorkspaceMembers } from "@/lib/sharing";
 import { useAppEnv } from "./app-env";
 import { useAttachments } from "./attachments";
 import { DocumentBulkBar } from "./document-bulk";
+import { DocumentExportButtons } from "./document-export";
 import { KIND_ICON, StatusChip, useDocTree, useDocumentActions } from "./document-panel";
 import { personBadgeStyle } from "./people-badges";
 import { useTaskActions } from "./task-item";
@@ -458,6 +459,7 @@ function DocumentsScreen({ id, workspaceId, docs, picker }: { id?: string; works
                   ) : null}
                 </div>
               ) : null}
+              <DocumentExportButtons docs={docs} tree={tree} node={query.trim() ? null : node} shown={query.trim() || smart ? shown : null} title={query.trim() ? "wyniki" : title} workspaceId={workspaceId} />
             </header>
 
             {adding ? (

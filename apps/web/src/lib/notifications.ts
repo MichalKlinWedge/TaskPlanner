@@ -308,6 +308,13 @@ export function requestOpenTask(taskId: string) {
   window.dispatchEvent(new CustomEvent(OPEN_TASK_EVENT, { detail: { taskId } }));
 }
 
+export const OPEN_DOCUMENT_EVENT = "tp-open-document";
+
+/** Otwarcie dokumentu w panelu z miejsca poza `Shell` (powiadomienie o dokumencie, M23). */
+export function requestOpenDocument(documentId: string) {
+  window.dispatchEvent(new CustomEvent(OPEN_DOCUMENT_EVENT, { detail: { documentId } }));
+}
+
 export const REMINDER_DONE_EVENT = "tp-reminder-done";
 
 /** Klucz wybicia przypomnienia z dzwonka (`r:<fire key>`) — `ReminderFire.key` dla `reminderDoneOps`. */

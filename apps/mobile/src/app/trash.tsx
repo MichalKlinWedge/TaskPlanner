@@ -10,6 +10,7 @@ import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useTaskActions } from '@/components/actions';
 import { FilterBar } from '@/components/filter-bar';
+import { DocumentTrash } from '@/components/document-trash';
 import { PurgeButton } from '@/components/purge-button';
 import { EyeButton } from '@/components/task-row';
 import { Button, P, usePalette } from '@/components/ui';
@@ -38,6 +39,7 @@ export default function TrashScreen() {
           <FilterBar query={filter} onChange={setFilter} />
         </View>
       }
+      ListFooterComponent={<DocumentTrash />}
       ListEmptyComponent={<Text style={{ color: p.muted, textAlign: 'center', padding: 32 }}>{filtered && roots.length ? 'Nic w koszu nie pasuje do filtra.' : 'Kosz jest pusty.'}</Text>}
       renderItem={({ item: t }) => {
         const inside = trashedWith(trashed, t.id).length;

@@ -378,6 +378,10 @@ export const BACKUP_TABLE: Record<BackupTable, string> = {
   task_participants: 'Uczestnicy zadań',
   task_comments: 'Komentarze',
   project_templates: 'Szablony projektów',
+  doc_folders: 'Foldery dokumentów',
+  documents: 'Dokumenty',
+  document_versions: 'Wersje dokumentów (opis)',
+  task_documents: 'Powiązania zadań z dokumentami',
 };
 
 /** Rodzaje wpisów dziennika błędów (Ustawienia → „Błędy aplikacji”, `core/errors.ts`). */

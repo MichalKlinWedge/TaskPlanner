@@ -22,6 +22,8 @@ export const BACKUP_TABLES = [
   'profiles', 'workspaces', 'lists', 'collaborators', 'tasks', 'tags', 'task_tags', 'task_completions',
   'reminders', 'task_dependencies', 'time_entries', 'attachments', 'saved_filters', 'review_sessions',
   'task_participants', 'task_comments', 'project_templates',
+  // Dokumenty projektu (M23): foldery przed dokumentami, dokumenty przed wersjami i powiązaniami z zadaniami.
+  'doc_folders', 'documents', 'document_versions', 'task_documents',
 ] as const satisfies readonly ModelTable[];
 export type BackupTable = (typeof BACKUP_TABLES)[number];
 
@@ -38,7 +40,14 @@ export interface Backup {
 }
 
 /** Pola wiersza w kopii: `id`, kolumny zapisywane przez klienta i `deleted_at` (kosz też wraca). */
-export const backupFields = (table: BackupTable): readonly string[] => [...Object.keys(MODEL[table].shape), 'deleted_at'];
+export const backupFields = (table: BackupTable): readonly string[] => [...Object.keys(MODEL[table].shape).filter((f) => !DERIVED_FIELDS[table]?.includes(f)), 'deleted_at'];
+
+/** Pola wyliczane przez serwer (klient ich nie zapisuje) — poza kopią; `list_id` dokumentów wynika z folderu. */
+const DERIVED_FIELDS: Partial<Record<BackupTable, readonly string[]>> = {
+  doc_folders: ['list_id'],
+  documents: ['list_id'],
+  document_versions: ['list_id'],
+};
 
 const rowSchemas = Object.fromEntries(
   BACKUP_TABLES.map((table) => [table, z.intersection(MODEL[table], z.object({ deleted_at: Instant.nullable() }))]),
@@ -106,7 +115,9 @@ export function checkBackupRows(table: BackupTable, rows: readonly Record<string
   const out: BackupRow[] = [];
   for (const raw of rows) {
     const id = typeof raw.id === 'string' ? raw.id : null;
-    const checked = rowSchemas[table].safeParse(raw);
+    // Pola wyliczane przez serwer nie są w kopii — schemat wiersza ich wymaga, więc do sprawdzenia `null`.
+    const derived = DERIVED_FIELDS[table];
+    const checked = rowSchemas[table].safeParse(derived ? { ...Object.fromEntries(derived.map((f) => [f, null])), ...raw } : raw);
     if (!checked.success) invalid.push({ table, id, message: issueText(checked.error) });
     else if (seen.has(id!)) invalid.push({ table, id, message: 'Powtórzony identyfikator.' });
     else {
@@ -270,7 +281,7 @@ export function backupImportPlan(backup: Backup, local: (table: BackupTable, id:
     const counts = { added: 0, changed: 0, same: 0 };
     stats[table] = counts;
     const fields = backupFields(table).filter((field) => field !== 'id' && !(table === 'profiles' && source !== backup && field === 'calendar_sync'));
-    const rows = table === 'tasks' ? parentsFirst(source.tables[table]) : source.tables[table];
+    const rows = table === 'tasks' || table === 'doc_folders' ? parentsFirst(source.tables[table]) : source.tables[table];
     for (const row of rows) {
       const current = local(table, row.id);
       // Puste lokalnie pole `not null` (wiersz jeszcze nie wrócił z serwera) = wartość domyślna bazy.

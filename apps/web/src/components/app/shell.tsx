@@ -12,12 +12,12 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 
 import { useAdhocFilter } from "@/lib/adhoc-filters";
 import { listEditable, useAppData, useLateCount, useToday, type List, type Workspace } from "@/lib/app-data";
-import { confirmDocGate, DocGatesProvider } from "@/lib/doc-gate";
+import { confirmDocGate } from "@/lib/doc-gate";
 import { setLocalListPrefs, useLocalListPrefs } from "@/lib/local-list-prefs";
 import { GOOGLE_RETURN_PARAM } from "@/lib/calendars";
 import { DEFAULT_ROUTE, routeHash, useRoute, type Route } from "@/lib/route";
 import { useLocalQuery } from "@/lib/local-store";
-import { OPEN_TASK_EVENT } from "@/lib/notifications";
+import { OPEN_DOCUMENT_EVENT, OPEN_TASK_EVENT } from "@/lib/notifications";
 import { dropClip, pendingClip } from "@/lib/web-clip";
 
 import { AppEnvProvider, useAppEnv, visibleTaskIds, type TaskPanelMode } from "./app-env";
@@ -172,7 +172,8 @@ export function Shell({
   // Panel jako formularz (domyślnie) albo podgląd (ikona oka w wierszu zadania).
   const [openTaskMode, setOpenTaskMode] = useState<TaskPanelMode>("edit");
   // Panel dokumentu (M23) zajmuje to samo miejsce: otwarcie jednego zamyka drugi.
-  const [openDocumentId, setOpenDocumentId] = useState<string | null>(null);
+  // Push o dokumencie przy zamkniętej karcie: `/?doc=<id>`.
+  const [openDocumentId, setOpenDocumentId] = useState<string | null>(() => (typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("doc") : null));
   const openTask = useCallback((id: string | null, mode: TaskPanelMode = "edit") => {
     setOpenTaskId(id);
     setOpenTaskMode(mode);
@@ -223,8 +224,9 @@ export function Shell({
   }, []);
   useEffect(() => {
     const url = new URL(window.location.href);
-    if (url.searchParams.has("task")) {
+    if (url.searchParams.has("task") || url.searchParams.has("doc")) {
       url.searchParams.delete("task");
+      url.searchParams.delete("doc");
       window.history.replaceState(null, "", url.pathname + url.search + url.hash);
     }
     if (!("serviceWorker" in navigator)) return;
@@ -243,6 +245,14 @@ export function Shell({
     window.addEventListener(OPEN_TASK_EVENT, onOpen);
     return () => window.removeEventListener(OPEN_TASK_EVENT, onOpen);
   }, [openTask]);
+  useEffect(() => {
+    const onOpen = (event: Event) => {
+      const documentId = (event as CustomEvent<{ documentId?: unknown }>).detail?.documentId;
+      if (typeof documentId === "string") openDocument(documentId);
+    };
+    window.addEventListener(OPEN_DOCUMENT_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_DOCUMENT_EVENT, onOpen);
+  }, [openDocument]);
 
   const [palette, setPalette] = useState<PaletteMode | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -566,7 +576,6 @@ export function Shell({
     <AppEnvProvider value={{ store, data, userId, email, timeZone: settings.timeZone, settings, today, workspaceId, openTask, openTaskId, openTaskMode, openDocument, openDocumentId, selectedIds, select }}>
       <TaskActionsProvider store={store} userId={userId} timeZone={settings.timeZone} tasks={data.tasks}>
         <AttachmentsProvider store={store} userId={userId}>
-        <DocGatesProvider store={store}>
         <FocusProvider store={store} userId={userId} settings={settings}>
         <ReminderToasts muted={settings.notifications.reminders === "popup"} />
         <ReminderPopup onOpenChange={setReminderPopup} />
@@ -737,7 +746,6 @@ export function Shell({
         ) : null}
         {shortcutsOpen ? <ShortcutsDialog onClose={() => setShortcutsOpen(false)} /> : null}
         </FocusProvider>
-        </DocGatesProvider>
         </AttachmentsProvider>
       </TaskActionsProvider>
     </AppEnvProvider>
@@ -1181,7 +1189,7 @@ function PaletteHost({
   openShortcuts: () => void;
   settings: ProfileSettings;
 }) {
-  const { data, store, userId, email, openTask, select } = useAppEnv();
+  const { data, store, userId, email, openTask, openDocument, select } = useAppEnv();
   const { notify, run } = useTaskActions();
   const bulk = useBulk(selected);
   const displayName = useLocalQuery<{ display_name: string | null }>(store, "select display_name from profiles where id = ?", [userId], ["profiles"]).rows[0]?.display_name ?? null;
@@ -1225,6 +1233,7 @@ function PaletteHost({
         document.querySelector(`main [data-task-id="${task.id}"]`)?.scrollIntoView({ block: "center" });
       });
     }
+    if (item.kind === "document") return then(() => openDocument(item.id.slice("document:".length)));
     if (item.kind === "list") return then(() => navigate({ view: "list", id: item.id.slice("list:".length) }));
     if (item.kind === "workspace") return then(() => writeWorkspace(item.id.slice("workspace:".length)));
     if (item.kind === "tag") return then(() => navigate({ view: "tag", id: item.id.slice("tag:".length) }));

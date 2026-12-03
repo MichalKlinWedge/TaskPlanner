@@ -5,13 +5,13 @@
  * odpowiedzialny, termin, godzina. Aktywny warunek = chip z „×”; „+ Filtr” dodaje kolejny. Opis warunków i gotowe zakresy
  * terminu są w `core` (`filterChips`, `DUE_PRESETS`).
  */
-import { ASSIGNEE_CREATOR, ASSIGNEE_CREATOR_LABEL, collaboratorsByStatus, collaboratorsForWorkspace, DUE_PRESETS, duePreset, filterChips, isEmptyFilter, LIST_KIND, PRIORITY, tagsForWorkspace, TASK_STATUS, type DuePreset, type FilterQuery, type Priority, type TaskStatus } from "@taskplanner/core";
+import { ASSIGNEE_CREATOR, ASSIGNEE_CREATOR_LABEL, collaboratorsByStatus, collaboratorsForWorkspace, DUE_PRESETS, duePreset, FILTER_DOCUMENTS, filterChips, isEmptyFilter, LIST_KIND, PRIORITY, tagsForWorkspace, TASK_STATUS, type DuePreset, type FilterQuery, type Priority, type TaskStatus } from "@taskplanner/core";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import { useClickOutside } from "@/lib/use-click-outside";
 import { useAppEnv } from "./app-env";
 
-export type Field = "tags" | "priorities" | "lists" | "statuses" | "assignees" | "due" | "hasTime";
+export type Field = "tags" | "priorities" | "lists" | "statuses" | "assignees" | "due" | "hasTime" | "documents";
 
 const FIELD_LABEL: Record<Field, string> = {
   tags: "Tagi",
@@ -21,6 +21,7 @@ const FIELD_LABEL: Record<Field, string> = {
   assignees: "Odpowiedzialny",
   due: "Termin",
   hasTime: "Godzina",
+  documents: "Dokumenty",
 };
 
 const toggle = <T,>(list: readonly T[] | undefined, value: T): T[] | undefined => {
@@ -164,6 +165,13 @@ export function FilterBar({ query, onChange, hide = [], children }: { query: Fil
           <label key={String(v)} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 hover:bg-[var(--hover)]">
             <input type="radio" name="hasTime" checked={query.hasTime === v} onChange={() => set({ hasTime: v })} />
             {v ? "Z godziną" : "Bez godziny"}
+          </label>
+        ));
+      case "documents":
+        return (Object.keys(FILTER_DOCUMENTS) as NonNullable<FilterQuery["documents"]>[]).map((v) => (
+          <label key={v} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 hover:bg-[var(--hover)]">
+            <input type="radio" name="documents" checked={query.documents === v} onChange={() => set({ documents: v })} />
+            {FILTER_DOCUMENTS[v]}
           </label>
         ));
     }

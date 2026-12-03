@@ -6,8 +6,8 @@
  * (także z innej karty i z synchronizacji) — zadania przyrostowo (`createTaskCache`: tylko zmienione
  * wiersze, gotowe `ViewTask` reszty zostają); reguły widoków liczy `@taskplanner/core`.
  */
-import { AttachmentPreview, boardColumnDefs, canEditList, canvasGroupsOf, FilterQuery, localDateAt, localDateTimeAt, minutesLate, ProfileSettings, scopeCollaborator, scopeTag, tagWorkspaceIds, toHabitCompletion, toViewTask, ViewPrefs, withSharedCollaborators, withSharedTags, type BoardColumnDef, type CanvasGroup, type Collaborator, type GuestAccess, type HabitCompletion, type LocalDate, type LocalTaskRow, type ListKind, type ProjectStatus, type ScopeRole, type ViewTask } from "@taskplanner/core";
-import { createTaskCache, type TabStore, type TaskEntry } from "@taskplanner/sync";
+import { AttachmentPreview, boardColumnDefs, canEditList, canvasGroupsOf, FilterQuery, localDateAt, localDateTimeAt, minutesLate, ProfileSettings, scopeCollaborator, scopeTag, tagWorkspaceIds, toHabitCompletion, toViewTask, ViewPrefs, withDocInfo, withSharedCollaborators, withSharedTags, type BoardColumnDef, type CanvasGroup, type Collaborator, type GuestAccess, type HabitCompletion, type LocalDate, type LocalTaskRow, type ListKind, type ProjectStatus, type ScopeRole, type ViewTask } from "@taskplanner/core";
+import { createTaskCache, DOC_GATE_SQL, DOC_LINKS_SQL, docInfoFrom, type TabStore, type TaskEntry } from "@taskplanner/sync";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import { reportError } from "./error-log";
@@ -166,6 +166,8 @@ export function useLateCount(tasks: readonly ViewTask[], timeZone?: string): num
 
 /** Gotowe `ViewTask` przy wpisach bufora — wpis niezmieniony od poprzedniego odczytu = ten sam obiekt. */
 const viewTasks = new WeakMap<TaskEntry, ViewTask>();
+/** Kopie zadań z dołożonym `docs` (core `withDocInfo`). */
+const docTasks = new WeakMap<ViewTask, ViewTask>();
 const viewTask = (entry: TaskEntry): ViewTask => {
   let task = viewTasks.get(entry);
   if (!task) viewTasks.set(entry, (task = toViewTask(entry.row as unknown as LocalTaskRow, entry.tagIds as string[])));
@@ -264,10 +266,15 @@ export function useAppData(store: TabStore, today: LocalDate): AppData {
   );
   // Osobno od reszty: bez zmian w zadaniach i listach zostaje ta sama tablica `ViewTask`.
   // Zadania z zarchiwizowanych list nie trafiają do widoków.
-  const viewTaskList = useMemo(() => {
+  const baseTasks = useMemo(() => {
     const listIds = new Set(allLists.map((l) => l.id));
     return tasks.entries.map(viewTask).filter((t) => listIds.has(t.listId));
   }, [tasks.entries, allLists]);
+  // Dokumenty projektu (M23): powiązania i braki → `ViewTask.docs` (filtr „Dokumenty”, znacznik 📄).
+  const docGate = useLocalQuery<Row>(store, DOC_GATE_SQL, [], ["task_documents", "documents"]);
+  const docLinks = useLocalQuery<Row>(store, DOC_LINKS_SQL, [], ["task_documents", "documents"]);
+  const docInfo = useMemo(() => docInfoFrom(docGate.rows, docLinks.rows), [docGate.rows, docLinks.rows]);
+  const viewTaskList = useMemo(() => withDocInfo(baseTasks, docInfo, docTasks), [baseTasks, docInfo]);
 
   return useMemo(
     () => ({

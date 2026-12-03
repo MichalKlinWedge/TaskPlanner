@@ -21,10 +21,10 @@ export {
   type SyncedTable,
   type TableSpec,
 } from './specs.ts';
-export { purgeTasks, type PurgeOptions } from './purge.ts';
+export { purgeDocuments, purgeTasks, type PurgeOptions } from './purge.ts';
 export { readListMoveImpact } from './list-move.ts';
 export { readProjectSource } from './templates.ts';
-export { DOC_GATE_SQL, docGateCountsFrom, docGateData, readDocGate } from './doc-gate.ts';
+export { DOC_GATE_SQL, DOC_LINKS_SQL, docGateCountsFrom, docGateData, docInfoFrom, readDocGate } from './doc-gate.ts';
 export { readTaskCopySource } from './task-copy.ts';
 export { readTakeOverUsage } from './take-over.ts';
 export { createTaskCache, TASK_COLUMNS, TRASH_SQL, type TaskCache, type TaskEntry } from './task-cache.ts';

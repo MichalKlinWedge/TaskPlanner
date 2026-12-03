@@ -6,30 +6,11 @@
  * operacji ukończenia (jedno „Cofnij”), „Otwórz zadanie” otwiera panel z sekcją „Dokumenty”.
  */
 import { docGateQuestion, waiveOps, type DocGateItem, type DocOps } from "@taskplanner/core";
-import { DOC_GATE_SQL, docGateCountsFrom, readDocGate as readGate, type TabStore } from "@taskplanner/sync";
-import { createContext, createElement, useContext, useMemo, type ReactNode } from "react";
+import { readDocGate as readGate, type TabStore } from "@taskplanner/sync";
 
 import { chooseOption } from "@/components/app/choice-dialog";
 
-import { useLocalQuery } from "./local-store";
 import { requestOpenTask } from "./notifications";
-
-type Row = Record<string, string | number | null>;
-
-/** Liczba brakujących dokumentów na zadanie (znacznik 📄 w wierszach) — odświeżana po zmianie powiązań i dokumentów. */
-export function useDocGateCounts(store: TabStore | null): Map<string, number> {
-  const { rows } = useLocalQuery<Row>(store, DOC_GATE_SQL, [], ["task_documents", "documents"]);
-  return useMemo(() => docGateCountsFrom(rows), [rows]);
-}
-
-const DocGatesContext = createContext<ReadonlyMap<string, number>>(new Map());
-
-/** Jedno zapytanie na całą aplikację; wiersze zadań czytają liczbę braków przez `useDocGates`. */
-export function DocGatesProvider({ store, children }: { store: TabStore; children: ReactNode }) {
-  return createElement(DocGatesContext.Provider, { value: useDocGateCounts(store) }, children);
-}
-
-export const useDocGates = (): ReadonlyMap<string, number> => useContext(DocGatesContext);
 
 /** Braki podanych zadań prosto z lokalnej bazy (w chwili ukończenia; zapytanie wspólne z telefonem — `@taskplanner/sync`). */
 export const readDocGate = (store: TabStore, taskIds: readonly string[]): Promise<Map<string, DocGateItem[]>> => readGate((sql, params) => store.query(sql, params), taskIds);

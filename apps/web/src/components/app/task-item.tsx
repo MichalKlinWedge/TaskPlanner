@@ -9,7 +9,7 @@ import type { TabStore } from "@taskplanner/sync";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 
 import { listEditable } from "@/lib/app-data";
-import { confirmDocGate, useDocGates } from "@/lib/doc-gate";
+import { confirmDocGate } from "@/lib/doc-gate";
 import { clampWidth, type ColumnWidths, type WidthColumn } from "@/lib/list-widths";
 import { onRejectedOps } from "@/lib/local-store";
 
@@ -385,7 +385,7 @@ export function TaskItem({ task, today, showDate = true, listName, depth = 0, pr
   const canSelect = selectable && !inTrash;
   const selected = canSelect && selectedIds.has(task.id);
   const attachments = data.attachments.get(task.id)?.length ?? 0;
-  const docsMissing = useDocGates().get(task.id) ?? 0;
+  const docsMissing = task.docs?.missing ?? 0;
   const closed = task.kind === "habit" ? Boolean(habitDone) : !isOpen(task);
   // Przestrzeń albo lista udostępniona do podglądu, zadanie w koszu: da się otworzyć, ale nie odhaczyć.
   const readOnly = inTrash || !listEditable(data, task.listId);

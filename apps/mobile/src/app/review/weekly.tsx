@@ -51,13 +51,14 @@ const STEPS = [
   { id: 'overdue', title: 'Zaległe' },
   { id: 'projects', title: 'Projekty bez następnego kroku' },
   { id: 'waiting', title: 'Oczekuje > 7 dni' },
+  { id: 'documents', title: 'Brakujące dokumenty' },
   { id: 'upcoming', title: 'Nadchodzący tydzień' },
   { id: 'habits', title: 'Nawyki w tygodniu' },
   { id: 'summary', title: WEEK_SUMMARY.step },
 ] as const;
 type Step = (typeof STEPS)[number]['id'];
 /** Kroki z pojedynczymi zadaniami — tylko w nich działa filtr. */
-const FILTERED: readonly Step[] = ['inbox', 'overdue', 'waiting', 'upcoming'];
+const FILTERED: readonly Step[] = ['inbox', 'overdue', 'waiting', 'documents', 'upcoming'];
 
 export default function WeeklyReviewScreen() {
   const p = usePalette();
@@ -103,6 +104,7 @@ export default function WeeklyReviewScreen() {
       inbox: full.inbox.filter(match),
       overdue: full.overdue.filter(match),
       waiting: full.waiting.filter((w) => match(w.task)),
+      missingDocuments: full.missingDocuments.filter(match),
       needsDecision: full.needsDecision.filter(match),
       upcoming: { ...full.upcoming, days: full.upcoming.days.map((d) => ({ ...d, items: d.items.filter((it) => match(it.task)) })) },
     };
@@ -112,6 +114,7 @@ export default function WeeklyReviewScreen() {
     overdue: review.overdue.length,
     projects: review.projectsWithoutNext.length,
     waiting: review.waiting.length,
+    documents: review.missingDocuments.length,
     upcoming: review.upcoming.days.reduce((n, d) => n + d.items.length, 0),
     habits: review.habits.length,
     summary: 0,
@@ -248,6 +251,19 @@ export default function WeeklyReviewScreen() {
           }),
         )
       : empty('Nic nie czeka dłużej niż tydzień.');
+  } else if (step === 'documents') {
+    body = review.missingDocuments.length
+      ? review.missingDocuments.map((task) =>
+          row(task, {
+            below: (
+              <View style={[styles.next, styles.indent]}>
+                <Text style={{ color: p.bad, fontSize: 12, flex: 1 }}>📄 brak {task.docs?.missing} — sekcja „Dokumenty” zadania</Text>
+                <Chip label="Brakujące" onPress={() => router.push({ pathname: '/documents', params: { ws: task.workspaceId, smart: 'missing' } })} />
+              </View>
+            ),
+          }),
+        )
+      : empty('Żadnemu otwartemu zadaniu nie brakuje dokumentu.');
   } else if (step === 'upcoming') {
     body = (
       <>

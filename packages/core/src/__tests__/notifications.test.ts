@@ -166,6 +166,7 @@ describe('ustawienia i wiersz', () => {
   it('uszkodzone ustawienia → domyślne', () => {
     expect(NotificationPrefs.parse({ tasks: 'głośno', sharing: 'off', toast: 'tak', quiet: { from: '25:00' } })).toEqual({
       tasks: 'app',
+      documents: 'app',
       sharing: 'off',
       system: 'app',
       reminders: 'app',
@@ -360,5 +361,32 @@ describe('przypomnienia w dzwonku', () => {
     expect(reminderNotifications(fires, tasks, { ...EMPTY_REMINDER_BELL, readBefore: '2026-11-18T11:40:00Z' }, NOW, TZ).map((n) => Boolean(n.readAt))).toEqual([true, false]);
     expect(unreadCount(first, { ...prefs, reminders: 'off' }, NOW)).toBe(0);
     expect(unreadCount(first, prefs, NOW)).toBe(2);
+  });
+});
+
+describe('powiadomienia o dokumentach (M23, D5)', () => {
+  const D = '0190a000-0000-7000-8000-0000000000d1';
+  const T = '0190a000-0000-7000-8000-0000000000d2';
+  const base = { id: 'n1', taskId: null, workspaceId: null, actorId: null, groupKey: null, at: '2026-12-03T10:00:00Z', readAt: null };
+
+  it('teksty, cel kliknięcia i grupa', () => {
+    const version = { ...base, kind: 'document_version' as const, data: { title: 'Protokół', label: 'skan.pdf', document: D, actor: 'Anna', count: 2 } };
+    expect(notificationText(version)).toEqual({ text: '2 nowe wersje dokumentu „Protokół”', detail: 'Plik: skan.pdf · Od: Anna' });
+    expect(notificationTarget(version)).toEqual({ kind: 'document', documentId: D });
+    expect(notificationPush(version).url).toBe(`/?doc=${D}`);
+
+    const status = { ...base, kind: 'document_status' as const, data: { title: 'Umowa', status: 'review' as const, statusBefore: 'draft' as const, document: D } };
+    expect(notificationText(status).text).toBe('Dokument „Umowa”: Do akceptacji');
+    expect(notificationText(status).detail).toBe('Było: W przygotowaniu');
+
+    const ready = { ...base, kind: 'document_ready' as const, taskId: T, data: { title: 'Protokół', label: 'Odbiór', document: D } };
+    expect(notificationText(ready).text).toBe('Dokument „Protokół” jest gotowy — można ukończyć zadanie „Odbiór”');
+    expect(notificationTarget(ready)).toEqual({ kind: 'task', taskId: T });
+
+    const expiring = { ...base, kind: 'document_expiring' as const, data: { title: 'Polisa', days: 7, due: '2026-12-10', document: D } };
+    expect(notificationText(expiring).text).toBe('Ważność dokumentu „Polisa” kończy się za 7 dni');
+
+    const prefs = NotificationPrefs.parse({ documents: 'off' });
+    expect(visibleNotifications([version, status, ready, expiring], prefs, new Date('2026-12-03T12:00:00Z')).map((n) => n.kind)).toEqual(['document_expiring']);
   });
 });

@@ -142,7 +142,7 @@ describe('ustawienia profilu', () => {
       taskPanel: { collapsed: {} },
       timeline: { collapsed: [] },
       views: {},
-      notifications: { tasks: 'app', sharing: 'app', system: 'app', reminders: 'app', toast: true, autoReminder: 'shared', autoReminderOffset: 0, follow: { created: false, participating: false }, muted: [], quiet: { enabled: false, from: '22:00', to: '07:00' } },
+      notifications: { tasks: 'app', documents: 'app', sharing: 'app', system: 'app', reminders: 'app', toast: true, autoReminder: 'shared', autoReminderOffset: 0, follow: { created: false, participating: false }, muted: [], quiet: { enabled: false, from: '22:00', to: '07:00' } },
       onboarded: false,
     });
   });

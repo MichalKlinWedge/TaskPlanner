@@ -2,8 +2,8 @@
  * Eksport i import całej przestrzeni jednym plikiem JSON (v1.x). Plik ma wszystko, co należy do
  * przestrzeni: listy i projekty (z dostępem gości, tablicą i karteczkami), zadania i cykliczne
  * z historią wystąpień, tagi, przypomnienia, zależności, czas pracy, komentarze, współpracowników,
- * zapisane filtry tej przestrzeni, członków z rolami i zaproszeniami oraz zawartość załączników
- * (base64). Bez kosza, historii zmian (`activity_log` prowadzi serwer), integracji i ustawień konta.
+ * zapisane filtry tej przestrzeni, członków z rolami i zaproszeniami, dokumenty projektu (foldery,
+ * dokumenty, wersje, powiązania z zadaniami) oraz zawartość załączników i plików wersji (base64). Bez kosza, historii zmian (`activity_log` prowadzi serwer), integracji i ustawień konta.
  *
  * Import zawsze tworzy **nową przestrzeń** z nowymi id (nic istniejącego nie zmienia treścią z pliku;
  * odtworzenie tych samych wierszy to kopia konta — `backup.ts`). Id są wyliczane z `importId`, więc
@@ -20,11 +20,14 @@ import { z } from 'zod';
 import { attachmentPath } from './attachments.ts';
 import { BACKUP_DEFAULTS, BackupError, checkBackupRows, parentsFirst, pickBackupRow, type BackupOp, type BackupRow, type BackupTable, type InvalidRow } from './backup.ts';
 import { findCollaborator, nameFromEmail, type Collaborator } from './collaborators.ts';
+import { documentFilePath, projectFolderId } from './documents.ts';
 import { collaboratorId, completionId, inboxId, participantId, tagId, taskTagId, uuidv5 } from './ids.ts';
 import { Instant, MAX_ATTACHMENT_BYTES, MAX_COMMENT_LENGTH } from './schemas/model.ts';
+import { emailDocumentId } from './mail.ts';
 import { normalizeText } from './search.ts';
 import type { ScopeRole, ShareRole } from './sharing.ts';
 import { keyBetween } from './sort-key.ts';
+import { taskDocumentId } from './task-documents.ts';
 import { ASSIGNEE_CREATOR } from './views.ts';
 
 export const WORKSPACE_FILE_FORMAT = 'taskplanner-workspace';
@@ -34,6 +37,7 @@ export const WORKSPACE_FILE_VERSION = 1;
 export const WORKSPACE_FILE_TABLES = [
   'lists', 'tags', 'collaborators', 'tasks', 'task_tags', 'task_completions', 'reminders', 'task_dependencies',
   'time_entries', 'attachments', 'task_participants', 'task_comments', 'saved_filters',
+  'doc_folders', 'documents', 'document_versions', 'task_documents',
 ] as const satisfies readonly BackupTable[];
 export type WorkspaceFileTable = (typeof WORKSPACE_FILE_TABLES)[number];
 
@@ -66,7 +70,7 @@ export interface WorkspaceFile {
   tables: Record<WorkspaceFileTable, WorkspaceFileRow[]>;
 }
 
-/** Zawartość załącznika w pliku. */
+/** Zawartość załącznika albo pliku wersji dokumentu w pliku (`attachmentId` = id wiersza — nazwa z wersji 1). */
 export interface WorkspaceFileContent {
   attachmentId: string;
   data: string;
@@ -134,6 +138,12 @@ export const workspaceFileHead = (file: WorkspaceFile): string => `${JSON.string
 export const workspaceFileEntry = (content: WorkspaceFileContent, first: boolean): string =>
   `${first ? '' : ',\n'}${JSON.stringify({ attachmentId: content.attachmentId, data: content.data })}`;
 export const WORKSPACE_FILE_TAIL = '\n]}\n';
+
+/** Wiersze z plikiem w Storage: załączniki-pliki i wersje dokumentów z plikiem (zawartość w `files`). */
+export const fileRows = (file: Pick<WorkspaceFile, 'tables'>): WorkspaceFileRow[] => [
+  ...file.tables.attachments.filter((a) => a.kind === 'file'),
+  ...file.tables.document_versions.filter((v) => typeof v.storage_path === 'string'),
+];
 
 // ── Odczyt ───────────────────────────────────────────────────────────────────────────────────
 
@@ -205,7 +215,7 @@ export async function readWorkspaceFile(
 
   const content = async ({ file, invalid }: ReadResult, raw: unknown) => {
     const parsed = Content.safeParse(raw);
-    const row = parsed.success ? file.tables.attachments.find((a) => a.id === parsed.data.attachmentId && a.kind === 'file') : undefined;
+    const row = parsed.success ? fileRows(file).find((a) => a.id === parsed.data.attachmentId) : undefined;
     if (parsed.success && !row) return;
     const bytes = parsed.success ? base64ToBytes(parsed.data.data) : null;
     const size = row?.size_bytes ?? null;
@@ -264,12 +274,16 @@ export interface WorkspaceImportTarget {
   contents: ReadonlySet<string>;
 }
 
-/** Załącznik do kolejki plików (wiersz `attachments` powstaje po wysyłce). */
+/** Załącznik albo wersja dokumentu do kolejki plików (wiersz powstaje po wysyłce). */
 export interface WorkspaceImportFile {
-  /** Załącznik w pliku (zawartość). */
+  /** Załącznik / wersja w pliku (zawartość). */
   sourceId: string;
   id: string;
+  /** Zadanie załącznika; `''` przy wersji dokumentu. */
   taskId: string;
+  /** Dokument wersji (M23). */
+  documentId?: string;
+  sha256?: string | null;
   storagePath: string;
   name: string;
   mime: string;
@@ -520,6 +534,47 @@ export function workspaceImportPlan(file: WorkspaceFile, target: WorkspaceImport
   });
   for (const f of t.saved_filters) push('saved_filters', newId(f.id), { ...fields(f), scope_id: userId, query: importFilter(ids, f.query) });
 
+  // Dokumenty projektu (M23): folder główny projektu ma id z nowej listy, mail — z nowej przestrzeni i Message-ID
+  // (ponowny import tego samego `.eml` trafi w ten sam dokument), reszta — nowe id jak wyżej.
+  const folderIds = new Map<string, string>();
+  for (const f of parentsFirst(t.doc_folders)) {
+    const list = ref(ids, f.root_list_id);
+    const parent = f.parent_id ? folderIds.get(f.parent_id as string) : null;
+    if (f.root_list_id ? !list : f.parent_id ? !parent : false) continue;
+    const id = list ? projectFolderId(list) : newId(f.id);
+    folderIds.set(f.id, id);
+    push('doc_folders', id, { ...fields(f), scope_id: workspaceId, parent_id: parent ?? null, root_list_id: list, name: list ? null : f.name });
+  }
+  const docs = t.documents.filter((d) => folderIds.has(d.folder_id as string));
+  const docId = (d: WorkspaceFileRow) => {
+    const messageId = (d.email as { messageId?: string | null } | null)?.messageId;
+    return d.kind === 'email' && messageId ? emailDocumentId(workspaceId, messageId) : newId(d.id);
+  };
+  for (const d of docs) ids.set(d.id, docId(d));
+  const versions = t.document_versions.filter((v) => ids.has(v.document_id as string));
+  for (const v of versions) ids.set(v.id, newId(v.id));
+  for (const d of docs) {
+    const email = d.email as { inReplyTo?: string | null } | null;
+    const relations = (Array.isArray(d.relations) ? d.relations : []).flatMap((r: { kind: string; id: string }) => {
+      const id = ids.get(r.id) ?? (r.kind === 'reply_to' && email?.inReplyTo ? emailDocumentId(workspaceId, email.inReplyTo) : null);
+      return id ? [{ ...r, id }] : [];
+    });
+    push('documents', ids.get(d.id)!, {
+      ...fields(d),
+      folder_id: folderIds.get(d.folder_id as string),
+      owner_id: ref(ids, d.owner_id),
+      description_md: relink(ids, d.description_md),
+      relations,
+      current_version_id: ref(ids, d.current_version_id),
+    });
+  }
+  for (const v of versions) if (v.url) push('document_versions', ids.get(v.id)!, { ...fields(v), document_id: ids.get(v.document_id as string) });
+  for (const l of t.task_documents) {
+    const task = ref(taskIds, l.task_id);
+    const doc = ref(ids, l.document_id);
+    if (task && doc && docs.some((d) => ids.get(d.id) === doc)) push('task_documents', taskDocumentId(task, doc, l.role as never), { ...fields(l), task_id: task, document_id: doc });
+  }
+
   const files: WorkspaceImportFile[] = [];
   let missingFiles = 0;
   for (const a of t.attachments) {
@@ -532,6 +587,26 @@ export function workspaceImportPlan(file: WorkspaceFile, target: WorkspaceImport
     const id = newId(a.id);
     const fileName = String(a.name);
     files.push({ sourceId: a.id, id, taskId, storagePath: attachmentPath(userId, taskId, id, fileName), name: fileName, mime: (a.mime as string | null) || 'application/octet-stream' });
+  }
+  for (const v of versions) {
+    if (!v.storage_path) continue;
+    if (!target.contents.has(v.id)) {
+      missingFiles++;
+      continue;
+    }
+    const id = ids.get(v.id)!;
+    const documentId = ids.get(v.document_id as string)!;
+    const fileName = String(v.name);
+    files.push({
+      sourceId: v.id,
+      id,
+      taskId: '',
+      documentId,
+      sha256: (v.sha256 as string | null) ?? null,
+      storagePath: documentFilePath(userId, documentId, id, fileName),
+      name: fileName,
+      mime: (v.mime as string | null) || 'application/octet-stream',
+    });
   }
   return { workspaceId, ops, files, missingFiles, otherReminders };
 }
@@ -546,12 +621,13 @@ export interface WorkspaceFileCounts {
   fileBytes: number;
   links: number;
   people: number;
+  documents: number;
 }
 
 /** Liczby do podsumowania eksportu i podglądu importu. */
 export function workspaceFileCounts(file: WorkspaceFile): WorkspaceFileCounts {
   const t = file.tables;
-  const files = t.attachments.filter((a) => a.kind === 'file');
+  const files = fileRows(file);
   return {
     lists: t.lists.length,
     tasks: t.tasks.length,
@@ -560,7 +636,8 @@ export function workspaceFileCounts(file: WorkspaceFile): WorkspaceFileCounts {
     comments: t.task_comments.length,
     files: files.length,
     fileBytes: files.reduce((sum, a) => sum + (Number(a.size_bytes) || 0), 0),
-    links: t.attachments.length - files.length,
+    links: t.attachments.filter((a) => a.kind !== 'file').length,
     people: file.accounts.length + file.invites.length,
+    documents: t.documents.length,
   };
 }

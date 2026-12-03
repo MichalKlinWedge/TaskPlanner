@@ -21,6 +21,7 @@ import {
   WORKSPACE_FILE_TAIL,
   workspaceFileCounts,
   workspaceFileEntry,
+  fileRows,
   workspaceFileHead,
   workspaceFilePeople,
   workspaceImportPlan,
@@ -64,6 +65,7 @@ function countsText(file: WorkspaceFile): string {
     c.collaborators ? plural(c.collaborators, ["współpracownik", "współpracowników", "współpracowników"]) : null,
     c.files ? `${plural(c.files, FILES)} (${formatBytes(c.fileBytes)})` : null,
     c.links ? plural(c.links, ["link", "linki", "linków"]) : null,
+    c.documents ? plural(c.documents, ["dokument", "dokumenty", "dokumentów"]) : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -86,7 +88,8 @@ export function WorkspaceExportButton({ workspaceId, name, email, onMessage }: {
       const sharing = await workspaceSharing(workspaceId);
       const file = await exportWorkspace(store.query, { workspaceId, userId, email, accounts: sharing.members, invites: sharing.invites });
 
-      const rows = file.tables.attachments.filter((a) => a.kind === "file");
+      // Załączniki-pliki i pliki wersji dokumentów (M23).
+      const rows = fileRows(file);
       const parts: Blob[] = [];
       const missing: string[] = [];
       for (const [index, row] of rows.entries()) {
@@ -105,7 +108,8 @@ export function WorkspaceExportButton({ workspaceId, name, email, onMessage }: {
       downloadBlob(exportFileName(name, today, "json"), new Blob([workspaceFileHead(file), ...parts, WORKSPACE_FILE_TAIL], { type: JSON_MIME }));
 
       const tasks = new Set(file.tables.tasks.map((t) => t.id));
-      const unsent = attachments.pending.filter((p) => tasks.has(p.taskId)).length;
+      const docs = new Set(file.tables.documents.map((d) => d.id));
+      const unsent = attachments.pending.filter((p) => tasks.has(p.taskId) || (p.documentId && docs.has(p.documentId))).length;
       const problems = [
         missing.length ? `nie udało się pobrać: ${missing.slice(0, 5).join(", ")}${missing.length > 5 ? ` i ${missing.length - 5} więcej` : ""}` : null,
         unsent ? `${plural(unsent, FILES)} czeka jeszcze na wysyłkę i nie weszło do eksportu` : null,

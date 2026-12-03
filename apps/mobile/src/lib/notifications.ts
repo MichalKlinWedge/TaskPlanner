@@ -130,11 +130,13 @@ export const markNotificationReadById = (id: string) => markNotificationsRead([{
 // ── Otwarcie ─────────────────────────────────────────────────────────────────────────────────
 
 /** Trasa celu na telefonie: zadanie, przestrzenie, ustawienia (integracje, kalendarze, AI, wysyłki), pasek zaproszeń. */
-export function notificationRoute(n: Pick<AppNotification, 'kind' | 'taskId' | 'workspaceId'>): string {
+export function notificationRoute(n: Pick<AppNotification, 'kind' | 'taskId' | 'workspaceId' | 'data'>): string {
   const target = notificationTarget(n);
   switch (target.kind) {
     case 'task':
       return `/task/${target.taskId}`;
+    case 'document':
+      return `/document/${target.documentId}`;
     case 'workspace':
       return '/workspaces';
     case 'invites':

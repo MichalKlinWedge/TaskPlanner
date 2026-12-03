@@ -99,6 +99,7 @@ import { FullViewLayer, useFullView } from "./full-view";
 import { Check, FilterBar, Popover } from "./filter-bar";
 import { HabitTodayItem } from "./habits";
 import { ProjectStatusSelect } from "./project-status";
+import { DocumentTrash } from "./document-trash";
 import { PurgeButton } from "./purge-button";
 import { QuickAdd } from "./quick-add";
 import { TaskColumnsHeader, TaskItem, useTaskActions } from "./task-item";
@@ -1155,6 +1156,7 @@ export function TrashView({ data, store, today }: { data: AppData; store: TabSto
       ) : (
         <Empty>{filtered && roots.length ? "Nic w koszu nie pasuje do filtra." : "Kosz jest pusty."}</Empty>
       )}
+      <DocumentTrash data={data} store={store} />
     </>
   );
 }

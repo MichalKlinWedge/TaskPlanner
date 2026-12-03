@@ -6,6 +6,9 @@ import { describe, expect, it } from 'vitest';
 
 import { BackupError } from '../backup.ts';
 import { collaboratorId, completionId, inboxId, tagId, taskTagId } from '../ids.ts';
+import { documentFilePath, projectFolderId } from '../documents.ts';
+import { emailDocumentId } from '../mail.ts';
+import { taskDocumentId } from '../task-documents.ts';
 import {
   base64ToBytes,
   bytesToBase64,
@@ -303,5 +306,85 @@ describe('role i nazwa', () => {
     expect(importedWorkspaceName('Dom', [])).toBe('Dom');
     expect(importedWorkspaceName('Dom', ['dom', 'Dom (import)'])).toBe('Dom (import 2)');
     expect(importedWorkspaceName('x'.repeat(100), ['x'.repeat(100)])).toHaveLength(100);
+  });
+});
+
+describe('dokumenty projektu w pliku przestrzeni (M23)', () => {
+  const [F_ROOT, F_SUB] = [projectFolderId(L), id(81)];
+  const [D_FILE, D_MAIL, D_REPLY] = [id(82), emailDocumentId(W, '<a@x>'), emailDocumentId(W, '<b@x>')];
+  const [V_FILE, V_MAIL] = [id(83), id(84)];
+  const VBYTES = new Uint8Array([1, 2, 3]);
+  const doc = (did: string, extra: Record<string, unknown>) => ({ id: did, folder_id: F_SUB, list_id: L, kind: 'file', title: 'Dok', number: null, status: 'draft', owner_id: null, due_date: null, valid_until: null, description_md: null, relations: [], email: null, excerpt: null, current_version_id: null, sort_key: 'n', ...extra });
+  const meta = (messageId: string, inReplyTo: string | null) => ({ from: 'a@x', to: [], cc: [], date: null, subject: 'S', messageId, inReplyTo, references: [] });
+  const withDocs = (): WorkspaceFile => {
+    const file = sample();
+    const more = createWorkspaceFile({
+      exportedAt: file.exportedAt,
+      exportedBy: file.exportedBy,
+      workspace: file.workspace,
+      accounts: file.accounts,
+      invites: file.invites,
+      tables: {
+        doc_folders: [
+          { id: F_SUB, scope_id: W, parent_id: F_ROOT, root_list_id: null, list_id: L, name: 'Umowy', sort_key: 'n' },
+          { id: F_ROOT, scope_id: W, parent_id: null, root_list_id: L, list_id: L, name: null, sort_key: 'n' },
+        ],
+        documents: [
+          doc(D_FILE, { status: 'ready', current_version_id: V_FILE, relations: [{ kind: 'derived_from', id: D_MAIL }] }),
+          doc(D_MAIL, { kind: 'email', title: 'Mail', email: meta('<a@x>', null) }),
+          // Odpowiedź na mail, którego nie ma w pliku — relacja z nagłówka trafi w id z nowej przestrzeni.
+          doc(D_REPLY, { kind: 'email', title: 'Re', email: meta('<b@x>', '<zzz@x>'), relations: [{ kind: 'reply_to', id: emailDocumentId(W, '<zzz@x>') }] }),
+        ],
+        document_versions: [
+          { id: V_FILE, document_id: D_FILE, list_id: L, storage_path: `${ANNA}/docs/${D_FILE}/${V_FILE}-p.pdf`, url: null, preview: null, name: 'p.pdf', mime: 'application/pdf', size_bytes: 3, sha256: 'b'.repeat(64), note: null, uploaded_at: '2026-12-01T10:00:00Z' },
+          { id: V_MAIL, document_id: D_MAIL, list_id: L, storage_path: null, url: 'https://example.com/m', preview: null, name: 'm', mime: null, size_bytes: null, sha256: null, note: null, uploaded_at: '2026-12-01T10:00:00Z' },
+        ],
+        task_documents: [{ id: taskDocumentId(T2, D_FILE, 'requires'), task_id: T2, document_id: D_FILE, role: 'requires', required_status: 'ready', waived_at: null }],
+      },
+    });
+    return { ...file, tables: { ...file.tables, doc_folders: more.tables.doc_folders, documents: more.tables.documents, document_versions: more.tables.document_versions, task_documents: more.tables.task_documents } };
+  };
+
+  it('plik czyta się z zawartością wersji, import daje nowe foldery, dokumenty, wersje i powiązania', async () => {
+    const source = text(withDocs(), [
+      { attachmentId: FILE, data: bytesToBase64(BYTES) },
+      { attachmentId: V_FILE, data: bytesToBase64(VBYTES) },
+    ]);
+    const { file, invalid, contents } = await read(source);
+    expect(invalid).toEqual([]);
+    expect(contents.get(V_FILE)).toEqual(VBYTES);
+    expect(workspaceFileCounts(file)).toMatchObject({ documents: 3, files: 2, fileBytes: 8 });
+
+    const plan = workspaceImportPlan(file, target({ contents: new Set([FILE, V_FILE]) }));
+    const of = (table: string) => plan.ops.filter((o) => o.table === table);
+    const newList = of('lists').find((o) => o.patch.name === 'Remont')!.id;
+    const [root, sub] = of('doc_folders');
+    expect(root).toMatchObject({ id: projectFolderId(newList), patch: { root_list_id: newList, parent_id: null, scope_id: plan.workspaceId } });
+    expect(sub!.patch).toMatchObject({ parent_id: root!.id, name: 'Umowy' });
+    expect(sub!.patch).not.toHaveProperty('list_id');
+
+    const docs = of('documents');
+    const mail = docs.find((d) => d.patch.title === 'Mail')!;
+    expect(mail.id).toBe(emailDocumentId(plan.workspaceId, '<a@x>'));
+    const fileDoc = docs.find((d) => d.patch.title === 'Dok')!;
+    expect(fileDoc.patch.relations).toEqual([{ kind: 'derived_from', id: mail.id }]);
+    expect(docs.find((d) => d.patch.title === 'Re')!.patch.relations).toEqual([{ kind: 'reply_to', id: emailDocumentId(plan.workspaceId, '<zzz@x>') }]);
+
+    // Link — od razu wiersz; plik — przez kolejkę, ze ścieżką importującego, jako bieżąca wersja.
+    expect(of('document_versions')).toHaveLength(1);
+    const version = plan.files.find((f) => f.documentId)!;
+    expect(version).toMatchObject({ taskId: '', documentId: fileDoc.id, sha256: 'b'.repeat(64), storagePath: documentFilePath(ME, fileDoc.id, version.id, 'p.pdf') });
+    expect(fileDoc.patch.current_version_id).toBe(version.id);
+
+    const task2 = plan.ops.find((o) => o.table === 'tasks' && o.patch.description_md?.toString().includes('Zob.'))!.id;
+    expect(of('task_documents')).toEqual([{ table: 'task_documents', id: taskDocumentId(task2, fileDoc.id, 'requires'), patch: expect.objectContaining({ task_id: task2, document_id: fileDoc.id, role: 'requires', deleted_at: null }) }]);
+    expect(JSON.stringify(plan.ops)).not.toContain(D_FILE);
+  });
+
+  it('wersja bez zawartości w pliku liczy się jako brakujący plik', async () => {
+    const { file } = await read(text(withDocs()));
+    const plan = workspaceImportPlan(file, target());
+    expect(plan.files.some((f) => f.documentId)).toBe(false);
+    expect(plan.missingFiles).toBe(1);
   });
 });

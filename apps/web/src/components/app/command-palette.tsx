@@ -9,6 +9,7 @@ import {
   applyFilter,
   assigneeChoices,
   buildSearchIndex,
+  documentSearchItem,
   collaboratorsForWorkspace,
   COMMANDS,
   commandSearchItems,
@@ -123,6 +124,7 @@ interface Option {
 
 const KIND_HINT: Record<SearchKind, string> = {
   task: "Zadanie",
+  document: "Dokument",
   list: "Lista",
   workspace: "Przestrzeń",
   tag: "Tag",
@@ -156,7 +158,7 @@ const PLACEHOLDER: Record<PaletteMode, string> = {
   assignee: "Odpowiedzialny zaznaczonych — imię",
   date: "Termin zaznaczonych — Dziś, Jutro… albo data niżej",
   workspace: "Przestrzeń",
-  search: "Szukaj zadań, list, przestrzeni, tagów, filtrów",
+  search: "Szukaj zadań, dokumentów, list, przestrzeni, tagów, filtrów",
   all: "Szukaj albo wpisz polecenie (> — tylko polecenia)",
 };
 
@@ -180,6 +182,14 @@ export function CommandPalette({ mode, onClose, onPick }: { mode: PaletteMode; o
     ["tasks"],
   );
   const descriptions = useMemo(() => new Map(descriptionRows.map((r) => [r.id, r.d])), [descriptionRows]);
+  // Dokumenty i foldery (`kind = 'folder'`) tylko w otwartym oknie wyszukiwania.
+  const { rows: docRows } = useLocalQuery<Record<string, string | number | null>>(
+    searching ? store : null,
+    `select id, kind, title, number, status, email, folder_id, null as root_list_id from documents where deleted_at is null
+     union all select id, 'folder', name, null, null, null, null, root_list_id from doc_folders where deleted_at is null`,
+    [],
+    ["documents", "doc_folders"],
+  );
   const list = useRef<HTMLUListElement>(null);
   const input = useRef<HTMLInputElement>(null);
   // Esc także wtedy, gdy fokus jest na chipach filtra albo zniknął razem z przyciskiem („Wyczyść”).
@@ -202,13 +212,20 @@ export function CommandPalette({ mode, onClose, onPick }: { mode: PaletteMode; o
       taskSearchItem(t, { description: descriptions.get(t.id), listName: listName.get(t.listId), tagNames: t.tagIds.map((id) => tagName.get(id) ?? "") }),
     );
     if (filtered) return buildSearchIndex(items);
+    // Dokumenty projektów (M23): tytuł, sygnatura, temat i nadawca maila; folder jako podpowiedź.
+    const folders = new Map(docRows.filter((r) => r.kind === "folder").map((r) => [String(r.id), r.root_list_id ? (listName.get(String(r.root_list_id)) ?? "") : String(r.title ?? "")]));
+    for (const r of docRows) {
+      if (r.kind === "folder") continue;
+      const email = typeof r.email === "string" ? (JSON.parse(r.email) as { subject: string; from: string | null }) : null;
+      items.push(documentSearchItem({ id: String(r.id), title: String(r.title), number: (r.number as string | null) ?? null, status: String(r.status), email }, folders.get(String(r.folder_id))));
+    }
     for (const l of data.lists) if (l.kind !== "inbox") items.push({ id: `list:${l.id}`, kind: "list", title: l.name, listName: names.get(l.workspaceId), keywords: [LIST_KIND[l.kind]] });
     for (const w of data.workspaces) items.push({ id: `workspace:${w.id}`, kind: "workspace", title: w.name });
     for (const t of data.tags) items.push({ id: `tag:${t.id}`, kind: "tag", title: t.name, keywords: ["tag"] });
     for (const f of data.savedFilters) items.push({ id: `filter:${f.id}`, kind: "filter", title: f.name, keywords: ["filtr"] });
     if (mode === "all") items.push(...commandSearchItems(selectedIds.size).filter((c) => available(c.id)));
     return buildSearchIndex(items);
-  }, [mode, searching, filtered, filter, today, descriptions, data.tasks, data.lists, data.workspaces, data.tags, data.savedFilters, listName, tagName, names, selectedIds.size, available]);
+  }, [mode, searching, filtered, filter, today, descriptions, docRows, data.tasks, data.lists, data.workspaces, data.tags, data.savedFilters, listName, tagName, names, selectedIds.size, available]);
 
   const options: Option[] = useMemo(() => {
     if (mode === "priority") {
@@ -266,14 +283,14 @@ export function CommandPalette({ mode, onClose, onPick }: { mode: PaletteMode; o
       return [...presets, none].filter((o) => !q || String(o.label).toLowerCase().includes(q));
     }
     if (!index) return [];
-    const kinds: SearchKind[] | undefined = mode === "search" ? ["task", "list", "workspace", "tag", "filter"] : query.startsWith(">") ? ["action", "view"] : undefined;
+    const kinds: SearchKind[] | undefined = mode === "search" ? ["task", "document", "list", "workspace", "tag", "filter"] : query.startsWith(">") ? ["action", "view"] : undefined;
     const text = query.replace(/^>/, "");
     return search(index, text, { limit: 30, recent: readRecent(), kinds }).map((r) => ({
       key: r.item.id,
       label: highlighted(r.item.title, r.highlights),
       hint:
-        r.item.kind === "task"
-          ? [r.item.listName, r.item.closed ? "zamknięte" : null].filter(Boolean).join(" · ")
+        r.item.kind === "task" || r.item.kind === "document"
+          ? [r.item.kind === "document" ? "Dokument" : null, r.item.listName, r.item.closed ? (r.item.kind === "document" ? "nieaktualny" : "zamknięte") : null].filter(Boolean).join(" · ")
           : r.item.kind === "action" || r.item.kind === "view"
             ? [KIND_HINT[r.item.kind], keyHint(r.item.id)].filter(Boolean).join(" · ")
             : KIND_HINT[r.item.kind],

@@ -526,7 +526,7 @@ function EventFields({ draft, setDraft }: { draft: RuleDraftState; setDraft: (d:
       </fieldset>
       <div>
         <p className="mb-1 text-xs font-medium">Tylko zadania pasujące do filtra (bez filtra — wszystkie)</p>
-        <FilterBar query={draft.filter} onChange={(filter) => setDraft({ ...draft, filter })} />
+        <FilterBar query={draft.filter} onChange={(filter) => setDraft({ ...draft, filter })} hide={["documents"]} />
       </div>
       <Field label="Opóźnienie wysyłki" hint="Zmiany w tym czasie łączą się w jedną wysyłkę; cofnięte („Cofnij”) nie wychodzą wcale.">
         <Select value={String(draft.delaySec)} onChange={(e) => setDraft({ ...draft, delaySec: Number(e.target.value) })}>

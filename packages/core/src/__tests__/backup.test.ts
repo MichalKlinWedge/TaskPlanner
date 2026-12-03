@@ -168,3 +168,41 @@ describe('compareBackups', () => {
     ]);
   });
 });
+
+describe('dokumenty projektu w kopii (M23)', () => {
+  const F1 = '0190a000-0000-7000-8000-000000000031';
+  const F2 = '0190a000-0000-7000-8000-000000000032';
+  const D = '0190a000-0000-7000-8000-000000000041';
+  const V = '0190a000-0000-7000-8000-000000000051';
+  const TD = '0190a000-0000-7000-8000-000000000061';
+  const backup = createBackup({
+    userId: U,
+    exportedAt: '2026-12-03T10:00:00.000Z',
+    tables: {
+      // Podfolder przed rodzicem — import i tak wyśle rodzica pierwszego.
+      doc_folders: [
+        { id: F2, scope_id: W, parent_id: F1, root_list_id: null, list_id: null, name: 'Umowy', sort_key: 'n', deleted_at: null },
+        { id: F1, scope_id: W, parent_id: null, root_list_id: null, list_id: null, name: 'Wzory', sort_key: 'n', deleted_at: null },
+      ],
+      documents: [
+        { id: D, folder_id: F2, list_id: L, kind: 'file', title: 'Umowa', number: 'UM/1', status: 'ready', owner_id: null, due_date: null, valid_until: '2027-01-31', description_md: null, relations: [], email: null, excerpt: null, current_version_id: null, sort_key: 'n', deleted_at: null },
+      ],
+      document_versions: [
+        { id: V, document_id: D, list_id: L, storage_path: `${U}/docs/${D}/${V}-umowa.pdf`, url: null, preview: null, name: 'umowa.pdf', mime: 'application/pdf', size_bytes: 10, sha256: 'a'.repeat(64), note: null, uploaded_at: '2026-12-01T10:00:00.000Z', deleted_at: null },
+      ],
+      task_documents: [{ id: TD, task_id: T1, document_id: D, role: 'requires', required_status: 'ready', waived_at: null, deleted_at: null }],
+    },
+  });
+
+  it('bez `list_id` (liczy serwer), przechodzi przez JSON, folder rodzica przed podfolderem', () => {
+    expect(backupFields('documents')).not.toContain('list_id');
+    expect(backup.tables.documents[0]).not.toHaveProperty('list_id');
+    const read = readBackup(JSON.parse(JSON.stringify(backup)));
+    expect(read.invalid).toEqual([]);
+    const plan = backupImportPlan(read.backup, () => undefined, U);
+    expect(plan.ops.filter((o) => o.table === 'doc_folders').map((o) => o.id)).toEqual([F1, F2]);
+    expect(plan.ops.map((o) => o.table).filter((t) => t !== 'doc_folders')).toEqual(['documents', 'document_versions', 'task_documents']);
+    expect(plan.stats.documents).toEqual({ added: 1, changed: 0, same: 0 });
+    expect(backupImportPlan(read.backup, asLocal(read.backup), U).ops).toEqual([]);
+  });
+});

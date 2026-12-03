@@ -494,6 +494,7 @@ const STEPS = [
   { id: "overdue", title: "Zaległe" },
   { id: "projects", title: "Projekty bez następnego kroku" },
   { id: "waiting", title: "Oczekuje > 7 dni" },
+  { id: "documents", title: "Brakujące dokumenty" },
   { id: "upcoming", title: "Nadchodzący tydzień" },
   { id: "habits", title: "Nawyki w tygodniu" },
   { id: "summary", title: WEEK_SUMMARY.step },
@@ -510,7 +511,7 @@ const DAY_STATE: Record<DayState, { cls: string; label: string }> = {
 };
 
 /** Kroki z pojedynczymi zadaniami — tylko w nich działa filtr. */
-const FILTERED: readonly Step[] = ["inbox", "overdue", "waiting", "upcoming"];
+const FILTERED: readonly Step[] = ["inbox", "overdue", "waiting", "documents", "upcoming"];
 
 export function WeeklyReview({ ctx, onExit, navigate }: { ctx: ViewContext; onExit: () => void; navigate: (route: Route) => void }) {
   const { data, store, openTask, openTaskId } = useAppEnv();
@@ -556,6 +557,7 @@ export function WeeklyReview({ ctx, onExit, navigate }: { ctx: ViewContext; onEx
       inbox: full.inbox.filter(match),
       overdue: full.overdue.filter(match),
       waiting: full.waiting.filter((w) => match(w.task)),
+      missingDocuments: full.missingDocuments.filter(match),
       needsDecision: full.needsDecision.filter(match),
       upcoming: { ...full.upcoming, days: full.upcoming.days.map((d) => ({ ...d, items: d.items.filter((it) => match(it.task)) })) },
     };
@@ -566,6 +568,7 @@ export function WeeklyReview({ ctx, onExit, navigate }: { ctx: ViewContext; onEx
     overdue: review.overdue.length,
     projects: review.projectsWithoutNext.length,
     waiting: review.waiting.length,
+    documents: review.missingDocuments.length,
     upcoming: review.upcoming.days.reduce((n, d) => n + d.items.length, 0),
     habits: review.habits.length,
     summary: 0,
@@ -785,6 +788,26 @@ export function WeeklyReview({ ctx, onExit, navigate }: { ctx: ViewContext; onEx
             </ul>
           ) : (
             empty("Nic nie czeka dłużej niż tydzień.")
+          )
+        ) : step === "documents" ? (
+          review.missingDocuments.length ? (
+            <>
+              <ul className="divide-y divide-[var(--line)] rounded-md border border-[var(--line)]">
+                {review.missingDocuments.map((task) =>
+                  row(
+                    task,
+                    <span className="text-xs text-[var(--danger)]" title="Brakujące dokumenty — sekcja „Dokumenty” w panelu zadania">
+                      📄 brak {task.docs?.missing}
+                    </span>,
+                  ),
+                )}
+              </ul>
+              <a href="#/docs/missing" className={`self-start ${navLinkClass}`}>
+                Folder „Brakujące” →
+              </a>
+            </>
+          ) : (
+            empty("Żadnemu otwartemu zadaniu nie brakuje dokumentu.")
           )
         ) : step === "upcoming" ? (
           <>

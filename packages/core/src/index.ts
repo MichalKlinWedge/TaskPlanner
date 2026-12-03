@@ -23,6 +23,8 @@ export * from './documents.ts';
 export * from './task-documents.ts';
 export * from './document-bulk.ts';
 export * from './document-relations.ts';
+export * from './document-trash.ts';
+export * from './document-export.ts';
 export * from './mail.ts';
 export * from './mail-text.ts';
 export * from './charsets.ts';

@@ -56,13 +56,19 @@ export const NOTIFICATION_ICON: Record<AppNotification['kind'], string> = {
   calendar_error: '📆',
   ai_error: '✨',
   storage_quota: '📦',
+  document_version: '📄',
+  document_status: '📄',
+  document_ready: '✅',
+  document_expiring: '⏳',
   reminder: '⏰',
 };
 
 /** Trasa z `notificationRoute` (lib) → nawigacja. */
 export function openNotificationRoute(route: string) {
   const task = /^\/task\/([0-9a-f-]{36})$/i.exec(route);
+  const doc = /^\/document\/([0-9a-f-]{36})$/i.exec(route);
   if (task) router.push({ pathname: '/task/[id]', params: { id: task[1]! } });
+  else if (doc) router.push({ pathname: '/document/[id]', params: { id: doc[1]! } });
   else if (route === '/workspaces') router.push('/workspaces');
   else if (route === '/settings') router.push('/settings');
   else if (route === '/') router.navigate('/');

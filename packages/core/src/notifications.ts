@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { addDays, localDateAt, localDateTimeAt } from './dates.ts';
 import { dayChip, dayLabel, formatBytes, pluralForm } from './format.ts';
 import { SNOOZE_TOMORROW } from './reminder-actions.ts';
+import { DOCUMENT_STATUS } from './labels.ts';
 import { reminderBody, type ReminderFire, type ReminderTask } from './reminders.ts';
 import { LocalTime } from './schemas/primitives.ts';
 import { SCOPE_ROLE, type OwnerAfter, type ScopeRole } from './sharing.ts';
@@ -17,6 +18,8 @@ export const NOTIFICATION_KINDS = [
   'assigned', 'comment', 'participant', 'completed', 'due_changed',
   'invite', 'owner_offer', 'member_joined', 'member_left', 'member_removed', 'role_changed',
   'delivery_failed', 'connection_error', 'calendar_error', 'ai_error', 'storage_quota',
+  // Dokumenty projektu (M23, D5).
+  'document_version', 'document_status', 'document_ready', 'document_expiring',
   // Tylko lokalnie (nigdy w bazie): przypomnienie, które już wybiło — `reminderNotifications`.
   'reminder',
 ] as const;
@@ -24,9 +27,9 @@ export const NotificationKind = z.enum(NOTIFICATION_KINDS);
 export type NotificationKind = z.infer<typeof NotificationKind>;
 
 /** Grupa w ustawieniach: zadania we wspólnych przestrzeniach, udostępnianie, zdarzenia systemowe (N3), przypomnienia. */
-export type NotificationGroup = 'tasks' | 'sharing' | 'system' | 'reminders';
+export type NotificationGroup = 'tasks' | 'documents' | 'sharing' | 'system' | 'reminders';
 /** Grupy z kanałem `push` (zdarzenia z serwera); przypomnienia mają własny push w „Przypomnieniach”. */
-export const NOTIFICATION_GROUPS: readonly Exclude<NotificationGroup, 'reminders'>[] = ['tasks', 'sharing', 'system'];
+export const NOTIFICATION_GROUPS: readonly Exclude<NotificationGroup, 'reminders'>[] = ['tasks', 'documents', 'sharing', 'system'];
 export const NOTIFICATION_GROUP: Record<NotificationKind, NotificationGroup> = {
   assigned: 'tasks',
   comment: 'tasks',
@@ -44,13 +47,18 @@ export const NOTIFICATION_GROUP: Record<NotificationKind, NotificationGroup> = {
   calendar_error: 'system',
   ai_error: 'system',
   storage_quota: 'system',
+  document_version: 'documents',
+  document_status: 'documents',
+  document_ready: 'documents',
+  document_expiring: 'system',
   reminder: 'reminders',
 };
 
 export const NOTIFICATION_GROUP_LABEL: Record<NotificationGroup, { title: string; hint: string }> = {
   tasks: { title: 'Zadania we wspólnych przestrzeniach', hint: 'przypisanie, komentarz, dodanie jako uczestnik, ukończenie i zmiana terminu Twojego (albo śledzonego) zadania' },
+  documents: { title: 'Dokumenty projektów', hint: 'nowa wersja i zmiana statusu dokumentu, za który odpowiadasz albo którego wymaga Twoje zadanie, oraz dokument gotowy dla czekającego zadania' },
   sharing: { title: 'Udostępnianie', hint: 'zaproszenia, propozycje roli właściciela, osoby dołączające i odchodzące, zmiana Twojej roli' },
-  system: { title: 'Integracje i konto', hint: 'nieudane wysyłki integracji, wyłączone połączenie, kalendarz bez synchronizacji, odrzucony klucz AI, kończące się miejsce na załączniki' },
+  system: { title: 'Integracje i konto', hint: 'nieudane wysyłki integracji, wyłączone połączenie, kalendarz bez synchronizacji, odrzucony klucz AI, kończące się miejsce na załączniki, wygasająca ważność dokumentu' },
   reminders: {
     title: 'Przypomnienia w aplikacji',
     hint: 'Twoje przypomnienia, które już wybiły (ostatnie 24 h, póki zadanie jest otwarte) — w dzwonku, a na życzenie także jako okno na środku ekranu z „Ukończ” i „Przypomnij za…”; powiadomienie systemowe — w „Przypomnieniach”',
@@ -76,6 +84,10 @@ export const NOTIFICATION_KIND_LABEL: Record<ServerNotificationKind, string> = {
   calendar_error: 'Kalendarz bez synchronizacji',
   ai_error: 'Odrzucony klucz AI',
   storage_quota: 'Kończące się miejsce na załączniki',
+  document_version: 'Nowa wersja dokumentu',
+  document_status: 'Zmiana statusu dokumentu',
+  document_ready: 'Dokument gotowy dla mojego zadania',
+  document_expiring: 'Kończąca się ważność dokumentu',
 };
 
 /** Rodzaje danej grupy w kolejności listy. */
@@ -96,7 +108,7 @@ export const autoReminderOffsetLabel = (minutes: number): string =>
   minutes === 0 ? 'W chwili terminu' : `${minutes % 60 ? `${minutes} min` : `${minutes / 60} h`} przed terminem`;
 
 /** Krótka nazwa grupy (filtry widoku `#/notifications`). */
-export const NOTIFICATION_GROUP_SHORT: Record<NotificationGroup, string> = { tasks: 'Zadania', sharing: 'Udostępnianie', system: 'Integracje i konto', reminders: 'Przypomnienia' };
+export const NOTIFICATION_GROUP_SHORT: Record<NotificationGroup, string> = { tasks: 'Zadania', documents: 'Dokumenty', sharing: 'Udostępnianie', system: 'Integracje i konto', reminders: 'Przypomnienia' };
 
 /** `push` = w aplikacji i Web Push na przeglądarki z włączonymi przypomnieniami (etap N2). */
 export const NotificationChannel = z.enum(['off', 'app', 'push']);
@@ -120,6 +132,8 @@ export const REMINDER_DISPLAY: Record<ReminderDisplay, string> = {
 /** `profiles.settings.notifications`; uszkodzone wartości wracają do domyślnych. */
 export const NotificationPrefs = z.object({
   tasks: NotificationChannel.catch('app').default('app'),
+  /** Dokumenty projektów (M23, D5) — wersje, statusy, gotowe dla czekających zadań. */
+  documents: NotificationChannel.catch('app').default('app'),
   sharing: NotificationChannel.catch('app').default('app'),
   system: NotificationChannel.catch('app').default('app'),
   /**
@@ -155,7 +169,7 @@ export const NotificationPrefs = z.object({
 export type NotificationPrefs = z.infer<typeof NotificationPrefs>;
 
 /** Czy rodzaj trafia do użytkownika (grupa nie `off`, rodzaj nie wyciszony). */
-export const kindEnabled = (prefs: Pick<NotificationPrefs, 'tasks' | 'sharing' | 'system' | 'reminders' | 'muted'>, kind: NotificationKind): boolean =>
+export const kindEnabled = (prefs: Pick<NotificationPrefs, 'tasks' | 'documents' | 'sharing' | 'system' | 'reminders' | 'muted'>, kind: NotificationKind): boolean =>
   prefs[NOTIFICATION_GROUP[kind]] !== 'off' && !prefs.muted.includes(kind);
 
 /** Przełączenie wyciszenia rodzaju (do zapisu w `muted`). */
@@ -182,6 +196,11 @@ export const NotificationData = z.object({
   percent: z.number().int().min(0).max(1000).optional().catch(undefined),
   used: z.number().int().min(0).optional().catch(undefined),
   quota: z.number().int().min(0).optional().catch(undefined),
+  // D5: dokument (id → kliknięcie otwiera dokument), status przed / po, dni do końca ważności.
+  document: z.uuid().optional().catch(undefined),
+  status: z.enum(['required', 'draft', 'review', 'ready', 'obsolete']).optional().catch(undefined),
+  statusBefore: z.enum(['required', 'draft', 'review', 'ready', 'obsolete']).optional().catch(undefined),
+  days: z.number().int().min(0).max(366).optional().catch(undefined),
 });
 export type NotificationData = z.infer<typeof NotificationData>;
 
@@ -293,6 +312,22 @@ export function notificationText(n: Pick<AppNotification, 'kind' | 'data'>): { t
       return { text: `Klucz asystenta AI${label ? ` (${label})` : ''} został odrzucony`, detail: excerpt || null };
     case 'reminder':
       return { text: `Przypomnienie: ${quoted(title, 'zadanie')}`, detail: excerpt || null };
+    case 'document_version': {
+      const what = count > 1 ? `${count} ${pluralForm(count, ['nowa wersja', 'nowe wersje', 'nowych wersji'])}` : 'Nowa wersja';
+      return { text: `${what} dokumentu${named(title)}`, detail: join(label ? `Plik: ${label}` : null, from) };
+    }
+    case 'document_status':
+      return {
+        text: `Dokument${named(title)}: ${n.data.status ? DOCUMENT_STATUS[n.data.status] : 'nowy status'}`,
+        detail: join(n.data.statusBefore ? `Było: ${DOCUMENT_STATUS[n.data.statusBefore]}` : null, from),
+      };
+    case 'document_ready':
+      return { text: `Dokument${named(title)} jest gotowy — można ukończyć zadanie${named(label)}`, detail: from };
+    case 'document_expiring':
+      return {
+        text: `Ważność dokumentu${named(title)} kończy się ${n.data.days !== undefined ? `za ${n.data.days} ${pluralForm(n.data.days, ['dzień', 'dni', 'dni'])}` : 'wkrótce'}`,
+        detail: n.data.due ? `Ważny do: ${dueText(n.data.due, undefined)}` : null,
+      };
     case 'storage_quota': {
       const used = n.data.used !== undefined && n.data.quota ? `Zajęte ${formatBytes(n.data.used)} z ${formatBytes(n.data.quota)}` : null;
       return (n.data.percent ?? 0) >= 100
@@ -304,6 +339,7 @@ export function notificationText(n: Pick<AppNotification, 'kind' | 'data'>): { t
 
 export type NotificationTarget =
   | { kind: 'task'; taskId: string }
+  | { kind: 'document'; documentId: string }
   | { kind: 'invites' }
   | { kind: 'workspace'; workspaceId: string }
   | { kind: 'deliveries' }
@@ -311,8 +347,9 @@ export type NotificationTarget =
   | { kind: 'none' };
 
 /** Co otwiera kliknięcie: zadanie, pasek zaproszeń, ekran przestrzeni, dziennik wysyłek albo sekcja ustawień. */
-export function notificationTarget(n: Pick<AppNotification, 'kind' | 'taskId' | 'workspaceId'>): NotificationTarget {
-  if (NOTIFICATION_GROUP[n.kind] === 'tasks' || n.kind === 'reminder') return n.taskId ? { kind: 'task', taskId: n.taskId } : { kind: 'none' };
+export function notificationTarget(n: Pick<AppNotification, 'kind' | 'taskId' | 'workspaceId'> & { data?: NotificationData }): NotificationTarget {
+  if (NOTIFICATION_GROUP[n.kind] === 'tasks' || n.kind === 'reminder' || n.kind === 'document_ready') return n.taskId ? { kind: 'task', taskId: n.taskId } : { kind: 'none' };
+  if (n.kind === 'document_version' || n.kind === 'document_status' || n.kind === 'document_expiring') return n.data?.document ? { kind: 'document', documentId: n.data.document } : { kind: 'none' };
   if (n.kind === 'delivery_failed') return { kind: 'deliveries' };
   if (n.kind === 'connection_error') return { kind: 'settings', section: 'plugins' };
   if (n.kind === 'calendar_error') return { kind: 'settings', section: 'calendars' };
@@ -450,7 +487,9 @@ export function notificationPush(n: AppNotification): { title: string; body: str
     url:
       target.kind === 'task'
         ? `/?task=${target.taskId}`
-        : target.kind === 'workspace'
+        : target.kind === 'document'
+          ? `/?doc=${target.documentId}`
+          : target.kind === 'workspace'
           ? '/#/manage'
           : target.kind === 'deliveries'
             ? '/#/deliveries'
