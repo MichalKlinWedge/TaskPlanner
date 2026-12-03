@@ -41,3 +41,23 @@ export function appInviteMailto(pattern: string, link: string): string | null {
   const { subject, body } = appInviteMessage(pattern, link);
   return `mailto:${encodeURIComponent(pattern).replace(/%40/g, '@')}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }
+
+/** Rola konta w zarządzaniu zaproszeniami (RPC `app_role`): administrator albo osoba z uprawnieniem do zapraszania. */
+export type AppRole = 'admin' | 'inviter';
+
+/** Wzorzec, który dana rola może dodać: zapraszający — tylko dokładny adres (domeny dodaje administrator). */
+export function invitePatternFor(input: string, role: AppRole): string | null {
+  const pattern = invitePattern(input);
+  return pattern && (role === 'admin' || !isDomainInvite(pattern)) ? pattern : null;
+}
+
+/** Opis karty „Zaproszenia” dla danej roli. */
+export function invitesIntro(role: AppRole): string {
+  return role === 'admin'
+    ? 'Konto może założyć tylko adres z tej listy albo dowolny adres z wpisanej domeny („@firma.pl”, bez subdomen). Usunięcie z listy nie usuwa konta, które już powstało. Widzisz tę kartę jako administrator.'
+    : 'Administrator pozwolił Ci zapraszać nowe osoby do aplikacji. Wpisz dokładny adres — ta osoba założy konto przy pierwszym logowaniu tym adresem. Widzisz tylko adresy dodane przez siebie; osobie, która ma już konto, po prostu udostępnij przestrzeń.';
+}
+
+/** Opis listy osób z uprawnieniem do zapraszania (tylko dla administratora). */
+export const APP_INVITERS_NOTE =
+  'Te osoby mogą dopisywać dokładne adresy do zaproszonych (bez całych domen, najwyżej 20 na dobę) i widzą tylko własne wpisy. Uprawnienie nadaje się istniejącemu kontu; odebranie go nie usuwa dodanych adresów.';

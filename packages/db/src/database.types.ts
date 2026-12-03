@@ -41,14 +41,14 @@ isOneToOne: false
                   ]
                 },"allowed_emails": {
                   Row: {
-                    "created_at": string,"note": string | null,"pattern": string
+                    "created_at": string,"invited_by": string | null,"note": string | null,"pattern": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"note"?: string | null,"pattern": string
+                    "created_at"?: string,"invited_by"?: string | null,"note"?: string | null,"pattern": string
                   }
                   Update: {
-                    "created_at"?: string,"note"?: string | null,"pattern"?: string
+                    "created_at"?: string,"invited_by"?: string | null,"note"?: string | null,"pattern"?: string
                   }
                   Relationships: [
                     
@@ -117,6 +117,20 @@ isOneToOne: true
                   }
                   Update: {
                     "created_at"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"app_inviters": {
+                  Row: {
+                    "created_at": string,"granted_by": string | null,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"granted_by"?: string | null,"user_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"granted_by"?: string | null,"user_id"?: string
                   }
                   Relationships: [
                     
@@ -1229,6 +1243,12 @@ isOneToOne: false
 "api_token_revoke":
 { Args: { "p_token": string,"p_user": string }; Returns: undefined
                            },
+"app_inviter_daily_limit":
+{ Args: Record<PropertyKey, never>; Returns: number
+                           },
+"app_role":
+{ Args: Record<PropertyKey, never>; Returns: string
+                           },
 "assignee_reminder_tasks":
 { Args: { "p_from": string,"p_to": string,"p_users": (string)[] }; Returns: {
               "due_date": string,"due_time": string,"id": string,"kind": string,"recurrence": Json,"status": string,"time_zone": string,"title": string,"user_id": string
@@ -1362,8 +1382,14 @@ isOneToOne: false
 "decline_scope_invite":
 { Args: { "p_id": string }; Returns: boolean
                            },
+"document_visible":
+{ Args: { "p_document": string }; Returns: boolean
+                           },
 "drop_scope_owner":
 { Args: { "p_after": string,"p_scope": string,"p_user": string }; Returns: undefined
+                           },
+"grant_app_inviter":
+{ Args: { "p_email": string }; Returns: string
                            },
 "has_scope_access":
 { Args: { "p_scope": string }; Returns: boolean
@@ -1389,9 +1415,14 @@ isOneToOne: false
 "list_access":
 { Args: { "p_list": string,"p_user"?: string }; Returns: string
                            },
+"list_app_inviters":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "created_at": string,"email": string,"granted_by_email": string,"invites": number,"user_id": string
+            }[]
+                           },
 "list_invites":
 { Args: Record<PropertyKey, never>; Returns: {
-              "accounts": number,"created_at": string,"note": string,"pattern": string
+              "accounts": number,"created_at": string,"invited_by_email": string,"mine": boolean,"note": string,"pattern": string
             }[]
                            },
 "list_visible":
@@ -1535,6 +1566,9 @@ isOneToOne: false
 "require_app_admin":
 { Args: Record<PropertyKey, never>; Returns: undefined
                            },
+"require_app_inviter":
+{ Args: Record<PropertyKey, never>; Returns: string
+                           },
 "require_workspace_owner":
 { Args: { "p_scope": string }; Returns: undefined
                            },
@@ -1543,6 +1577,9 @@ isOneToOne: false
                            },
 "retry_plugin_delivery":
 { Args: { "p_delivery": string }; Returns: undefined
+                           },
+"revoke_app_inviter":
+{ Args: { "p_user": string }; Returns: boolean
                            },
 "revoke_scope_invite":
 { Args: { "p_id": string }; Returns: boolean

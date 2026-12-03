@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { appInviteLink, appInviteMailto, appInviteMessage, inviteMatches, invitePattern, isDomainInvite } from '../invites.ts';
+import { appInviteLink, appInviteMailto, appInviteMessage, inviteMatches, invitePattern, invitePatternFor, invitesIntro, isDomainInvite } from '../invites.ts';
 
 describe('zaproszenia', () => {
   it('adres i domena — normalizacja', () => {
@@ -26,5 +26,18 @@ describe('zaproszenia', () => {
     expect(mailto?.startsWith('mailto:jan%2Btp@example.com?subject=Zaproszenie%20do%20Task%20Plannera&body=')).toBe(true);
     expect(decodeURIComponent(mailto!.split('body=')[1]!)).toContain('https://app.example/');
     expect(appInviteMailto('@firma.pl', 'https://app.example/')).toBeNull();
+  });
+});
+
+describe('zaproszenia według roli', () => {
+  it('zapraszający dodaje tylko dokładne adresy', () => {
+    expect(invitePatternFor(' Jan@Example.com ', 'inviter')).toBe('jan@example.com');
+    expect(invitePatternFor('@firma.pl', 'inviter')).toBeNull();
+    expect(invitePatternFor('@firma.pl', 'admin')).toBe('@firma.pl');
+    expect(invitePatternFor('jan', 'admin')).toBeNull();
+  });
+  it('opis karty zależy od roli', () => {
+    expect(invitesIntro('admin')).toContain('administrator');
+    expect(invitesIntro('inviter')).toContain('dokładny adres');
   });
 });

@@ -20,7 +20,7 @@ import { BackupCard } from "./backup-card";
 import { CalendarsCard } from "./calendars-card";
 import { CaptureCard } from "./capture-card";
 import { ErrorsCard } from "./errors-card";
-import { InvitesCard, useAppAdmin } from "./invites-card";
+import { InvitesCard, useAppRole } from "./invites-card";
 import { PluginsCard } from "./plugins-card";
 import { InstallCard, OfflineCard } from "./pwa-cards";
 import { NotificationsCard } from "./notifications";
@@ -49,7 +49,7 @@ const readSection = (userId: string): string | null => {
 
 export function SettingsScreen({ store, userId, email, timeZone, general, onSignOut }: { store: TabStore; userId: string; email: string | null; timeZone?: string; general: ReactNode; onSignOut: () => void }) {
   const [route, navigate] = useRoute();
-  const admin = useAppAdmin();
+  const appRole = useAppRole();
   const ai = useAiAccount(store);
   const { connections } = usePlugins(store);
   const calendarProblems = useLocalQuery<{ n: number }>(store, "select count(*) as n from calendar_accounts where status <> 'active'", [], ["calendar_accounts"]).rows[0]?.n ?? 0;
@@ -67,15 +67,15 @@ export function SettingsScreen({ store, userId, email, timeZone, general, onSign
     { id: "errors", icon: "🐞", label: "Błędy aplikacji", body: <ErrorsCard /> },
     { id: "offline", icon: "📴", label: "Praca bez sieci", body: <OfflineCard /> },
     { id: "version", icon: "ℹ️", label: "Wersja aplikacji", body: <VersionCard /> },
-    // Tylko dla administratora.
-    ...(admin ? [{ id: "invites", icon: "✉️", label: "Zaproszenia", body: <InvitesCard /> }] : []),
+    // Tylko dla administratora i osób z uprawnieniem do zapraszania.
+    ...(appRole ? [{ id: "invites", icon: "✉️", label: "Zaproszenia", body: <InvitesCard role={appRole} /> }] : []),
     { id: "account", icon: "👤", label: "Konto", body: <AccountCard email={email} onSignOut={onSignOut} /> },
   ];
 
   const [last, setLast] = useState(() => readSection(userId));
   const wanted = (route.view === "settings" ? route.id : undefined) ?? last;
-  // Dopóki nie wiadomo, czy to administrator, „Zaproszenia” nie przeskakują na inną sekcję.
-  const waiting = wanted === "invites" && admin === null;
+  // Dopóki nie wiadomo, czy konto może zapraszać, „Zaproszenia” nie przeskakują na inną sekcję.
+  const waiting = wanted === "invites" && appRole === null;
   const active = waiting ? "invites" : (sections.find((s) => s.id === wanted)?.id ?? "general");
 
   const [opened, setOpened] = useState<readonly string[]>([]);
