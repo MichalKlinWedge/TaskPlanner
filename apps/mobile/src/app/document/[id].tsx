@@ -48,6 +48,7 @@ import { Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-nat
 
 import { confirm, useTaskActions } from '@/components/actions';
 import { DOC_ICON, openDocument, pickFiles, StatusText, takePhoto, useDocumentActions, type PickedFile } from '@/components/documents';
+import { MailAi } from '@/components/mail-ai';
 import { MarkdownView } from '@/components/markdown-view';
 import { LockedSections, PanelSection } from '@/components/panel-section';
 import { pickDate, pickOption } from '@/components/pickers';
@@ -202,7 +203,7 @@ function DocumentDetails({ doc, docs, workspaceId }: { doc: DocItem; docs: DocsD
       </View>
       <Text style={{ color: p.muted, fontSize: 12 }}>{DOCUMENT_STATUS_HINT[doc.status]}</Text>
 
-      {doc.kind === 'email' ? <EmailSection doc={doc} docs={docs} versions={versions} /> : null}
+      {doc.kind === 'email' ? <EmailSection doc={doc} docs={docs} versions={versions} editable={editable} /> : null}
 
       {doc.kind === 'file' || doc.kind === 'link' ? (
         <PanelSection id="doc-versions" title="Wersje" count={versions.length + waiting.length || undefined}>
@@ -349,7 +350,7 @@ function Cell({ label, value, tone, onPress }: { label: string; value: string; t
 }
 
 /** Mail: nagłówki, wyciąg albo cała treść z pliku `.eml`, wątek i załączniki. */
-function EmailSection({ doc, docs, versions }: { doc: DocItem; docs: DocsData; versions: DocVersion[] }) {
+function EmailSection({ doc, docs, versions, editable }: { doc: DocItem; docs: DocsData; versions: DocVersion[]; editable: boolean }) {
   const p = usePalette();
   const { notify } = useTaskActions();
   const [body, setBody] = useState<string | 'loading' | null>(null);
@@ -416,6 +417,7 @@ function EmailSection({ doc, docs, versions }: { doc: DocItem; docs: DocsData; v
           ))}
         </View>
       ) : null}
+      <MailAi doc={doc} docs={docs} editable={editable} />
     </PanelSection>
   );
 }

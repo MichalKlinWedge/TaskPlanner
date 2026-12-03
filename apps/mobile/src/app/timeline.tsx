@@ -19,6 +19,8 @@ import {
   collaboratorBadgeColors,
   dayMonth,
   daysBetween,
+  documentFromRow,
+  documentTimeline,
   plural,
   projectFilterLabel,
   timelineGridSheet,
@@ -26,6 +28,7 @@ import {
   timelinePeriods,
   timelineRowSpans,
   timelineSheet,
+  taskDocumentFromRow,
   type Dependency,
   type LocalDate,
   type TimelineRow,
@@ -48,6 +51,7 @@ import { pickMany } from '@/components/pickers';
 import { Chip, usePalette } from '@/components/ui';
 import { useView } from '@/lib/app-data';
 import { useLocalQuery } from '@/lib/local-query';
+import type { SqlRow } from '@taskplanner/sync';
 import { mutate } from '@/lib/sync';
 
 const SCALE_KEY = 'timeline.scale';
@@ -215,6 +219,21 @@ export default function TimelineScreen() {
   const workdays = data.settings.workHours.days;
   const model = useMemo(() => timelineModel(projects, data.tasks, deps, { withUndated, workdays }), [projects, data.tasks, deps, withUndated, workdays]);
   const spans = useMemo(() => timelineRowSpans(model.rows), [model.rows]);
+  // Dokumenty projektów (M23, jak na webie): termin dokumentu = romb w wierszu projektu, „wymaga” z terminem po początku zadania = naruszenie.
+  const docData = useLocalQuery(['documents', 'task_documents'], async (engine) => {
+    const [docs, links] = await Promise.all([
+      engine.db.all<SqlRow>('select * from documents where deleted_at is null and due_date is not null'),
+      engine.db.all<SqlRow>("select * from task_documents where deleted_at is null and role = 'requires' and waived_at is null"),
+    ]);
+    return { docs: docs.map(documentFromRow), links: links.map(taskDocumentFromRow) };
+  });
+  const docTimeline = useMemo(
+    () => documentTimeline({ documents: docData?.docs ?? [], links: docData?.links ?? [], tasks: data.tasks, projectIds: new Set(projects.map((pr) => pr.id)) }),
+    [docData, data.tasks, projects],
+  );
+  const docLate = useMemo(() => new Set(docTimeline.violations.map((v) => v.taskId)), [docTimeline]);
+  const docTitle = (id: string) => docData?.docs.find((d) => d.id === id)?.title ?? '?';
+  const openDocument = (id: string) => router.push({ pathname: '/document/[id]', params: { id } });
   const colors = useMemo(() => new Map(projects.map((pr) => [pr.id, validColor(pr.color)])), [projects]);
 
   // Wiersze pod zwiniętym rodzicem znikają (z całym poddrzewem).
@@ -388,6 +407,26 @@ export default function TimelineScreen() {
           </ScrollView>
         </View>
       ) : null}
+      {docTimeline.violations.length ? (
+        <View style={[styles.box, { borderColor: p.bad }]}>
+          <Text style={{ fontSize: 12, fontWeight: '700', color: p.bad }}>
+            📄 {plural(docTimeline.violations.length, ['zadanie czeka', 'zadania czekają', 'zadań czeka'])} na dokument z późniejszym terminem
+          </Text>
+          <ScrollView style={styles.boxList} nestedScrollEnabled>
+            {docTimeline.violations.map((v) => (
+              <Text key={`${v.taskId}:${v.documentId}`} style={{ fontSize: 12, color: p.fg, paddingVertical: 2 }}>
+                <Text style={{ color: p.accent }} onPress={() => openTask(v.taskId)}>
+                  „{titleOf(v.taskId)}”
+                </Text>{' '}
+                zaczyna się {plural(v.days, ['dzień', 'dni', 'dni'])} przed terminem{' '}
+                <Text style={{ color: p.accent }} onPress={() => openDocument(v.documentId)}>
+                  „{docTitle(v.documentId)}”
+                </Text>
+              </Text>
+            ))}
+          </ScrollView>
+        </View>
+      ) : null}
       {showCritical && projects.length ? (
         <View style={[styles.box, { borderColor: CRITICAL }]}>
           <Text style={{ fontSize: 12, fontWeight: '700', color: CRITICAL }}>Ścieżka krytyczna</Text>
@@ -477,7 +516,7 @@ export default function TimelineScreen() {
                         flex: 1,
                         fontSize: 13,
                         fontWeight: row.kind === 'project' ? '700' : '400',
-                        color: row.done ? p.muted : row.violated ? p.bad : p.fg,
+                        color: row.done ? p.muted : row.violated || docLate.has(row.id) ? p.bad : p.fg,
                         textDecorationLine: row.done ? 'line-through' : 'none',
                       }}
                     >
@@ -556,7 +595,7 @@ export default function TimelineScreen() {
                           width: w,
                           backgroundColor: row.done ? p.muted : color,
                           opacity: row.done ? 0.5 : thin ? 0.55 : 0.9,
-                          borderColor: row.violated ? p.bad : critical ? CRITICAL : 'transparent',
+                          borderColor: row.violated || docLate.has(row.id) ? p.bad : critical ? CRITICAL : 'transparent',
                         },
                       ]}
                     >
@@ -564,6 +603,25 @@ export default function TimelineScreen() {
                     </Pressable>
                   );
                 })}
+                {visible.flatMap(({ row }, i) =>
+                  row.kind !== 'project'
+                    ? []
+                    : docTimeline.milestones
+                        .filter((m) => m.projectId === row.id)
+                        .map((m) => (
+                          <Pressable
+                            key={`doc:${m.documentId}`}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Dokument „${m.title}”: termin ${m.date}`}
+                            hitSlop={8}
+                            onPress={() => openDocument(m.documentId)}
+                            style={[
+                              styles.milestone,
+                              { top: i * ROW + ROW / 2 - 7, left: x(m.date) + dayWidth / 2 - 7, backgroundColor: m.done ? p.muted : (colors.get(row.id) ?? p.accent), borderColor: p.bg },
+                            ]}
+                          />
+                        )),
+                )}
               </View>
             </Animated.ScrollView>
           </View>
@@ -595,5 +653,7 @@ const styles = StyleSheet.create({
   today: { position: 'absolute', top: 0, width: 2, opacity: 0.6 },
   bar: { position: 'absolute', height: ROW - 18, borderRadius: 5, borderWidth: 2, overflow: 'hidden' },
   thinBar: { position: 'absolute', height: 8, borderRadius: 4, borderWidth: 1 },
+  // Kamień milowy dokumentu: romb (obrócony kwadrat) w wierszu projektu.
+  milestone: { position: 'absolute', width: 14, height: 14, borderWidth: 2, transform: [{ rotate: '45deg' }] },
   progress: { position: 'absolute', left: 0, top: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.25)' },
 });

@@ -4,7 +4,7 @@
  * ani w lokalnej bazie; konto wraca synchronizacją (`ai_accounts`, tylko do odczytu). Konto podpięte na webie
  * widać tu bez ponownego wklejania klucza.
  */
-import { AI_NEEDS_NETWORK, AI_OFFLINE_NOTE, parseAiAccount, type AiAccount, type AiAccountTestResult, type AiBreakdownRequest, type AiBreakdownResult, type AiDayPlanRequest, type AiDayPlanResult, type AiProvider, type AiWeekSummaryRequest, type AiWeekSummaryResult } from '@taskplanner/core';
+import { AI_NEEDS_NETWORK, AI_OFFLINE_NOTE, parseAiAccount, type AiAccount, type AiAccountTestResult, type AiBreakdownRequest, type AiBreakdownResult, type AiDayPlanRequest, type AiDayPlanResult, type AiMailRequest, type AiMailTasksResult, type AiProvider, type AiThreadSummaryResult, type AiWeekSummaryRequest, type AiWeekSummaryResult } from '@taskplanner/core';
 import type { SqlRow } from '@taskplanner/sync';
 
 import { sessionUser } from './config';
@@ -37,6 +37,10 @@ export const askBreakdown = (request: AiBreakdownRequest) => call<AiBreakdownRes
 export const askDayPlan = (request: AiDayPlanRequest) => call<AiDayPlanResult>('day-plan', request);
 /** „✨ Opisz tydzień”: zdania ze znacznikami i sugestie (nic nie zapisuje; sprawdza je `weekSummaryFromAi`). */
 export const askWeekSummary = (request: AiWeekSummaryRequest) => call<AiWeekSummaryResult>('week-summary', request);
+/** „✨ Streść wątek” (M23): streszczenie maili (nic nie zapisuje; tekst czyści `threadSummaryText`). */
+export const askThreadSummary = (request: AiMailRequest) => call<AiThreadSummaryResult>('thread-summary', request);
+/** „✨ Zadania z maila” (M23): propozycje zadań (nic nie zapisuje; sprawdza je `mailTaskDrafts`). */
+export const askMailTasks = (request: AiMailRequest) => call<AiMailTasksResult>('mail-tasks', request);
 
 /** Konto AI z lokalnej bazy (działa offline; `null` = nie podpięte). */
 export function useAiAccount(): AiAccount | null {

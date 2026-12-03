@@ -116,6 +116,8 @@ Przed testem: **nowy APK** (filtry udostępniania plików w `app.json`); projekt
 5. **Kryterium odbioru:** tryb samolotowy → dokument „Protokół odbioru” → „📷 Podpisany → Gotowy” → zdjęcie; status „Gotowy”, wersja „⏳ czeka na wysłanie”. Wyłączyć tryb samolotowy → wersja wysłana (web: podgląd zdjęcia). Na webie „Ukończ” zadania → kończy się bez pytania.
 6. Dokument: podgląd wersji (PDF / zdjęcie w aplikacji systemowej), przytrzymanie → „Udostępnij”, „Ustaw jako bieżącą”, „Usuń wersję”; dokument „Gotowy” + „📎 Plik” → pytanie o ponowne otwarcie; ten sam plik drugi raz → „to ten sam plik co wersja N”.
 7. Gmail → załącznik `.eml` → Udostępnij → Task Planner → folder → „Dodaj”: dokument maila z poprawnymi polskimi znakami (temat, treść, „Pokaż całą wiadomość”), załączniki jako osobne dokumenty, wątek; ponownie ten sam mail → „Nic nowego (1 mail już był)”. PDF z innej aplikacji → „Nowa wersja dokumentu…” + „Oznacz jako Gotowy”.
+8. Oś czasu: dokument z terminem w projekcie → romb w wierszu projektu, dotknięcie otwiera dokument; zadanie „wymaga” z początkiem przed terminem dokumentu → czerwona ramka i lista „zadanie czeka na dokument…”.
+9. Z kontem AI: mail → „✨ Streść wątek” (streszczenie, „Wstaw do notatki”), „✨ Zadania z maila” → zaznaczone → „Dodaj zaznaczone” (zadania w projekcie maila, sekcja „Dokumenty” zadania: „Dotyczy”), „Cofnij”.
 
 ## Wyniki
 
