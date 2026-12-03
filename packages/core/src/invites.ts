@@ -4,6 +4,8 @@
  * `hook_before_user_created` (migracje `*_v1x_signup_allowlist.sql`, `*_v1x_invites_admin.sql`).
  */
 
+import { pluralForm } from './format.ts';
+
 const PATTERN = /^[^@\s]*@[^@\s]+\.[^@\s]+$/;
 
 /** Wzorzec po normalizacji (małe litery, bez spacji) albo `null`, gdy nie jest adresem ani domeną. */
@@ -61,3 +63,27 @@ export function invitesIntro(role: AppRole): string {
 /** Opis listy osób z uprawnieniem do zapraszania (tylko dla administratora). */
 export const APP_INVITERS_NOTE =
   'Te osoby mogą dopisywać dokładne adresy do zaproszonych (bez całych domen, najwyżej 20 na dobę) i widzą tylko własne wpisy. Uprawnienie nadaje się istniejącemu kontu; odebranie go nie usuwa dodanych adresów.';
+
+/**
+ * Stan zaproszenia (RPC `list_invites`): `waiting` — z adresu nie powstało konto, `unconfirmed` — konto
+ * powstało (np. wysłany link logowania), ale nikt się jeszcze nie zalogował, `active` — ktoś się zalogował.
+ */
+export type InviteState = 'waiting' | 'unconfirmed' | 'active';
+
+export function inviteState(accounts: number, lastSignInAt: string | null): InviteState {
+  return lastSignInAt ? 'active' : accounts > 0 ? 'unconfirmed' : 'waiting';
+}
+
+export const INVITE_STATE: Record<InviteState, string> = {
+  waiting: 'Czeka na pierwsze logowanie',
+  unconfirmed: 'Konto założone, logowanie niepotwierdzone',
+  active: 'Zalogowano',
+};
+
+/** Podsumowanie nad listą: ile zaproszonych adresów (bez domen) ma już logowanie. */
+export function invitesSummary(invites: readonly { pattern: string; accounts: number; lastSignInAt: string | null }[]): string | null {
+  const exact = invites.filter((i) => !isDomainInvite(i.pattern));
+  if (!exact.length) return null;
+  const active = exact.filter((i) => inviteState(i.accounts, i.lastSignInAt) === 'active').length;
+  return `Zalogowało się ${active} z ${exact.length} ${pluralForm(exact.length, ['zaproszonej osoby', 'zaproszonych osób', 'zaproszonych osób'])}`;
+}

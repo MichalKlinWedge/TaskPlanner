@@ -1422,7 +1422,7 @@ isOneToOne: false
                            },
 "list_invites":
 { Args: Record<PropertyKey, never>; Returns: {
-              "accounts": number,"created_at": string,"invited_by_email": string,"mine": boolean,"note": string,"pattern": string
+              "account_created_at": string,"accounts": number,"created_at": string,"invited_by_email": string,"last_sign_in_at": string,"mine": boolean,"note": string,"pattern": string
             }[]
                            },
 "list_visible":

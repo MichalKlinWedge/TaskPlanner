@@ -26,6 +26,12 @@ test('administrator pozwala zapraszać innemu kontu', async ({ page, browser, se
     await main.getByLabel('Adres albo domena').fill(fromAdmin);
     await main.getByRole('button', { name: 'Zaproś' }).click();
     await expect(main.getByTestId('app-invite').filter({ hasText: fromAdmin })).toBeVisible();
+    // Stan zaproszenia: adres bez konta czeka; adres istniejącego konta już nie.
+    await expect(main.getByTestId('app-invite').filter({ hasText: fromAdmin }).getByTestId('app-invite-status')).toHaveText('Czeka na pierwsze logowanie');
+    await main.getByLabel('Adres albo domena').fill(E2E_EMAIL_2);
+    await main.getByRole('button', { name: 'Zaproś' }).click();
+    await expect(main.getByTestId('app-invite').filter({ hasText: E2E_EMAIL_2 }).getByTestId('app-invite-status')).not.toHaveAttribute('data-state', 'waiting');
+    await expect(main.getByTestId('app-invites-summary')).toContainText(/Zalogowało się \d+ z \d+/);
 
     await main.getByLabel('Adres konta').fill(E2E_EMAIL_2);
     await main.getByRole('button', { name: 'Pozwól zapraszać' }).click();
@@ -45,6 +51,8 @@ test('administrator pozwala zapraszać innemu kontu', async ({ page, browser, se
     await own.getByRole('button', { name: 'Zaproś' }).click();
     await expect(own.getByTestId('app-invite')).toHaveCount(1);
     await expect(own.getByTestId('app-invite').filter({ hasText: fromInviter })).toBeVisible();
+    await expect(own.getByTestId('app-invite-status')).toHaveText('Czeka na pierwsze logowanie');
+    await expect(own.getByTestId('app-invites-summary')).toHaveText('Zalogowało się 0 z 1 zaproszonej osoby');
     await expect(own.getByRole('heading', { name: 'Kto może zapraszać' })).toHaveCount(0);
 
     // Administrator widzi autora wpisu i odbiera uprawnienie.
@@ -58,7 +66,7 @@ test('administrator pozwala zapraszać innemu kontu', async ({ page, browser, se
     await expect(inviterPage.getByRole('navigation', { name: 'Sekcje ustawień' }).getByRole('link', { name: 'Zaproszenia', exact: true })).toHaveCount(0);
   } finally {
     await other.close();
-    await server.client.from('allowed_emails').delete().in('pattern', [fromAdmin, fromInviter]);
+    await server.client.from('allowed_emails').delete().in('pattern', [fromAdmin, fromInviter, E2E_EMAIL_2]);
     if (secondId) await server.client.from('app_inviters').delete().eq('user_id', secondId);
     await server.client.from('app_admins').delete().eq('user_id', server.userId);
   }

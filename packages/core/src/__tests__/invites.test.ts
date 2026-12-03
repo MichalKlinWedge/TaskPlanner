@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { appInviteLink, appInviteMailto, appInviteMessage, inviteMatches, invitePattern, invitePatternFor, invitesIntro, isDomainInvite } from '../invites.ts';
+import { appInviteLink, appInviteMailto, appInviteMessage, inviteMatches, invitePattern, INVITE_STATE, inviteState, invitePatternFor, invitesIntro, invitesSummary, isDomainInvite } from '../invites.ts';
 
 describe('zaproszenia', () => {
   it('adres i domena — normalizacja', () => {
@@ -39,5 +39,26 @@ describe('zaproszenia według roli', () => {
   it('opis karty zależy od roli', () => {
     expect(invitesIntro('admin')).toContain('administrator');
     expect(invitesIntro('inviter')).toContain('dokładny adres');
+  });
+});
+
+describe('stan zaproszenia', () => {
+  it('czeka, konto bez logowania, zalogowano', () => {
+    expect(inviteState(0, null)).toBe('waiting');
+    expect(inviteState(1, null)).toBe('unconfirmed');
+    expect(inviteState(1, '2026-12-02T08:00:00Z')).toBe('active');
+    expect(INVITE_STATE.waiting).toBe('Czeka na pierwsze logowanie');
+  });
+  it('podsumowanie liczy tylko dokładne adresy', () => {
+    expect(invitesSummary([])).toBeNull();
+    expect(invitesSummary([{ pattern: '@firma.pl', accounts: 3, lastSignInAt: '2026-12-01T00:00:00Z' }])).toBeNull();
+    expect(
+      invitesSummary([
+        { pattern: 'a@x.pl', accounts: 1, lastSignInAt: '2026-12-01T00:00:00Z' },
+        { pattern: 'b@x.pl', accounts: 1, lastSignInAt: null },
+        { pattern: '@firma.pl', accounts: 3, lastSignInAt: '2026-12-01T00:00:00Z' },
+      ]),
+    ).toBe('Zalogowało się 1 z 2 zaproszonych osób');
+    expect(invitesSummary([{ pattern: 'a@x.pl', accounts: 0, lastSignInAt: null }])).toBe('Zalogowało się 0 z 1 zaproszonej osoby');
   });
 });

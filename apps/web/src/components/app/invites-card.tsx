@@ -6,7 +6,7 @@
  * osób, którym nadał uprawnienie do zapraszania (`app_inviters`, RPC `app_role`) — te widzą tylko własne
  * wpisy i nie dodają domen. Czyta i zmienia listę przez RPC na serwerze — wymaga sieci.
  */
-import { APP_INVITERS_NOTE, appInviteLink, appInviteMailto, invitePatternFor, invitesIntro, isDomainInvite, plural, type AppRole } from "@taskplanner/core";
+import { APP_INVITERS_NOTE, INVITE_STATE, appInviteLink, appInviteMailto, inviteState, invitePatternFor, invitesIntro, invitesSummary, isDomainInvite, plural, type AppRole, type InviteState } from "@taskplanner/core";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 import { supabaseBrowser } from "@/lib/supabase-browser";
@@ -21,6 +21,9 @@ interface Invite {
   accounts: number;
   invited_by_email: string | null;
   mine: boolean;
+  /** Pierwsze konto z tego adresu / domeny i ostatnie logowanie (brak na serwerze sprzed migracji `*_v1x_invites_status.sql`). */
+  account_created_at?: string | null;
+  last_sign_in_at?: string | null;
 }
 
 interface Inviter {
@@ -32,6 +35,29 @@ interface Inviter {
 }
 
 const date = (iso: string) => new Date(iso).toLocaleDateString("pl-PL", { dateStyle: "medium" });
+const dateTime = (iso: string) => new Date(iso).toLocaleString("pl-PL", { dateStyle: "medium", timeStyle: "short" });
+
+const STATE_DOT: Record<InviteState, string> = { active: "bg-green-500", unconfirmed: "bg-amber-500", waiting: "bg-gray-400" };
+
+/** Czy ktoś przyjął zaproszenie: konto z tego adresu i ostatnie logowanie. */
+function InviteStatus({ invite }: { invite: Invite }) {
+  const state = inviteState(invite.accounts, invite.last_sign_in_at ?? null);
+  const domain = isDomainInvite(invite.pattern);
+  const text =
+    state === "active"
+      ? `${domain ? `${plural(invite.accounts, ["konto", "konta", "kont"])} · ostatnie` : "Zalogowano · ostatnie"} logowanie ${dateTime(invite.last_sign_in_at!)}`
+      : state === "unconfirmed"
+        ? `${INVITE_STATE.unconfirmed}${invite.account_created_at ? ` (${date(invite.account_created_at)})` : ""}`
+        : domain
+          ? "Nikt z tej domeny jeszcze się nie zalogował"
+          : INVITE_STATE.waiting;
+  return (
+    <div className="flex items-center gap-1.5 truncate text-xs" data-testid="app-invite-status" data-state={state}>
+      <span aria-hidden className={`inline-block size-2 shrink-0 rounded-full ${STATE_DOT[state]}`} />
+      <span className={state === "active" ? "" : "opacity-70"}>{text}</span>
+    </div>
+  );
+}
 
 /**
  * Rola konta w zaproszeniach (z serwera): `admin`, `inviter`, `false` — żadna albo bez sieci, `null` — jeszcze
@@ -76,6 +102,7 @@ export function InvitesCard({ role }: { role: AppRole }) {
   }, [load]);
 
   const normalized = invitePatternFor(pattern, role);
+  const summary = invites ? invitesSummary(invites.map((i) => ({ pattern: i.pattern, accounts: i.accounts, lastSignInAt: i.last_sign_in_at ?? null }))) : null;
   const admin = role === "admin";
 
   const act = async (work: () => PromiseLike<{ error: { message: string } | null }>) => {
@@ -146,6 +173,11 @@ export function InvitesCard({ role }: { role: AppRole }) {
           {admin ? "Wpisz adres e-mail albo domenę z „@” na początku." : isDomainInvite(pattern.trim()) ? "Całą domenę może zaprosić tylko administrator — wpisz dokładny adres." : "Wpisz adres e-mail."}
         </p>
       ) : null}
+      {summary ? (
+        <p className="mt-3 text-sm opacity-70" data-testid="app-invites-summary">
+          {summary}
+        </p>
+      ) : null}
       {invites === null ? null : invites.length === 0 ? (
         <p className="mt-3 text-sm opacity-60">{admin ? "Lista jest pusta — nikt nowy nie założy konta." : "Nie dodano jeszcze żadnego adresu."}</p>
       ) : (
@@ -158,8 +190,9 @@ export function InvitesCard({ role }: { role: AppRole }) {
                   {isDomainInvite(invite.pattern) ? <span className="ml-2 text-xs font-normal opacity-60">cała domena</span> : null}
                 </div>
                 <div className="truncate text-xs opacity-60">
-                  {[invite.note, `od ${date(invite.created_at)}`, admin && !invite.mine ? `dodane przez: ${invite.invited_by_email ?? "administratora"}` : null, invite.accounts ? plural(invite.accounts, ["konto", "konta", "kont"]) : "bez konta"].filter(Boolean).join(" · ")}
+                  {[invite.note, `od ${date(invite.created_at)}`, admin && !invite.mine ? `dodane przez: ${invite.invited_by_email ?? "administratora"}` : null].filter(Boolean).join(" · ")}
                 </div>
+                <InviteStatus invite={invite} />
               </div>
               <Button kind="ghost" disabled={busy} onClick={() => void copyLink(invite)} title="Link do strony logowania aplikacji — do wysłania zaproszonej osobie">
                 Pobierz link udostępnienia
