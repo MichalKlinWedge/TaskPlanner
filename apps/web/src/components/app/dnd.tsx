@@ -5,6 +5,7 @@
  * (`dropTaskOps`) oraz przenoszenie między dniami w „Nadchodzących” (`bulkTaskOps` → termin).
  * Uchwyt „⋮⋮” w wierszu; klawiatura: fokus na uchwycie, Spacja, strzałki, Spacja. Przeciągnięcie
  * w prawo nad wierszem robi z zadania jego podzadanie (wiersz-rodzic podświetlony), w lewo — poziom wyżej.
+ * Przeciągnięcie zaznaczonego wiersza przenosi całe zaznaczenie z tej listy (`dropTasksOps`).
  */
 import {
   closestCenter,
@@ -19,10 +20,11 @@ import {
   type CollisionDetection,
   type DragEndEvent,
   type DragMoveEvent,
+  type DragStartEvent,
 } from "@dnd-kit/core";
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { bulkTaskOps, dropTaskOps, nudgeTaskOps, relativeDay, type LocalDate, type TaskOp, type ViewTask } from "@taskplanner/core";
+import { bulkTaskOps, draggedRoots, dropTasksOps, nudgeTaskOps, nudgeTasksOps, plural, relativeDay, type LocalDate, type TaskOp, type ViewTask } from "@taskplanner/core";
 import { createContext, useContext, useRef, useState, type ReactNode } from "react";
 
 import { useAppEnv } from "./app-env";
@@ -53,50 +55,71 @@ const NEST_PX = 32;
 /** Rodzic, pod który trafi przeciągane zadanie (podświetlony wiersz w czasie przeciągania). */
 const NestTarget = createContext<string | null>(null);
 
+/** Zaznaczone wiersze, które jadą razem z przeciąganym (przyciemnione w czasie przeciągania). */
+const Carried = createContext<ReadonlySet<string> | null>(null);
+
 type DropPlan = { ops: TaskOp[] | null; parentId: string | null; inside: boolean };
 
 /**
  * Co zrobi upuszczenie: nad innym wierszem przed / za nim, a z przesunięciem w prawo — do środka (ostatnie
  * podzadanie); nad własnym miejscem przesunięcie w prawo / w lewo = krok w głąb / poziom wyżej (`nudgeTaskOps`).
  */
-function dropPlan(tasks: readonly ViewTask[], ids: readonly string[], activeId: string, overId: string, dx: number): DropPlan | null {
+function dropPlan(tasks: readonly ViewTask[], ids: readonly string[], dragged: readonly string[], activeId: string, overId: string, dx: number): DropPlan | null {
   const nest = dx >= NEST_PX ? "in" : dx <= -NEST_PX ? "out" : null;
   let ops: TaskOp[] | null;
   if (activeId === overId) {
     if (!nest) return null;
-    ops = nudgeTaskOps(tasks, ids, activeId, nest);
-  } else if (nest === "in") ops = dropTaskOps(tasks, activeId, overId, "inside");
-  else ops = dropTaskOps(tasks, activeId, overId, ids.indexOf(activeId) < ids.indexOf(overId) ? "after" : "before");
-  const move = ops?.find((op) => op.id === activeId && "parent_id" in op.patch);
+    ops = dragged.length > 1 ? nudgeTasksOps(tasks, ids, dragged, nest) : nudgeTaskOps(tasks, ids, activeId, nest);
+  } else if (nest === "in") ops = dropTasksOps(tasks, dragged, overId, "inside");
+  else ops = dropTasksOps(tasks, dragged, overId, ids.indexOf(activeId) < ids.indexOf(overId) ? "after" : "before");
+  const moved = new Set(dragged);
+  const move = ops?.find((op) => moved.has(op.id) && "parent_id" in op.patch);
   const parentId = move ? ((move.patch.parent_id as string | null) ?? null) : null;
   return { ops, parentId, inside: !!parentId };
 }
 
+/** Co jedzie przy przeciąganiu `activeId`: zaznaczone wiersze tej listy, gdy on sam jest zaznaczony (bez podzadań zaznaczonych rodziców). */
+function draggedIds(tasks: readonly ViewTask[], ids: readonly string[], selected: ReadonlySet<string>, activeId: string): string[] {
+  if (!selected.has(activeId) || selected.size < 2) return [activeId];
+  const roots = draggedRoots(tasks, ids.filter((id) => selected.has(id)));
+  return roots.includes(activeId) ? roots : [activeId];
+}
+
 /** Lista z przeciąganiem: `ids` — wiersze w kolejności na ekranie (spłaszczone drzewo). */
 export function SortableTaskList({ ids, children }: { ids: readonly string[]; children: ReactNode }) {
-  const { data } = useAppEnv();
+  const { data, selectedIds } = useAppEnv();
   const { run, notify } = useTaskActions();
   const sensors = useTaskSensors();
   const [nestTarget, setNestTarget] = useState<string | null>(null);
+  const [carried, setCarried] = useState<ReadonlySet<string> | null>(null);
   const planKey = useRef("");
+  const dragged = useRef<string[]>([]);
+
+  const onDragStart = ({ active }: DragStartEvent) => {
+    dragged.current = draggedIds(data.tasks, ids, selectedIds, String(active.id));
+    setCarried(dragged.current.length > 1 ? new Set(dragged.current.filter((id) => id !== String(active.id))) : null);
+  };
 
   const onDragMove = ({ active, over, delta }: DragMoveEvent) => {
     const key = `${over?.id ?? ""}|${delta.x >= NEST_PX ? 1 : delta.x <= -NEST_PX ? -1 : 0}`;
     if (key === planKey.current) return;
     planKey.current = key;
-    const plan = over ? dropPlan(data.tasks, ids, String(active.id), String(over.id), delta.x) : null;
+    const plan = over ? dropPlan(data.tasks, ids, dragged.current, String(active.id), String(over.id), delta.x) : null;
     setNestTarget(plan?.inside ? plan.parentId : null);
   };
 
   const reset = () => {
     planKey.current = "";
     setNestTarget(null);
+    setCarried(null);
   };
 
   const onDragEnd = ({ active, over, delta }: DragEndEvent) => {
     reset();
     if (!over) return;
-    const plan = dropPlan(data.tasks, ids, String(active.id), String(over.id), delta.x);
+    const moving = dragged.current.length ? dragged.current : [String(active.id)];
+    dragged.current = [];
+    const plan = dropPlan(data.tasks, ids, moving, String(active.id), String(over.id), delta.x);
     if (!plan) return;
     const { ops } = plan;
     if (ops === null) return notify("Tu nie można upuścić: we własne podzadanie albo ponad 4 poziomy zadań.");
@@ -112,22 +135,24 @@ export function SortableTaskList({ ids, children }: { ids: readonly string[]; ch
       if ("list_id" in op.patch) before.list_id = t.listId;
       return [{ table: "tasks", id: op.id, patch: before }];
     });
-    const dragged = byId.get(String(active.id));
-    const nested = ops.some((op) => op.id === String(active.id) && "parent_id" in op.patch);
+    const name = moving.length > 1 ? plural(moving.length, ["zadanie", "zadania", "zadań"]) : `„${byId.get(String(active.id))?.title ?? ""}”`;
+    const nested = ops.some((op) => moving.includes(op.id) && "parent_id" in op.patch);
     const parent = plan.parentId ? byId.get(plan.parentId) : undefined;
     const text = parent
-      ? `„${dragged?.title ?? ""}” jest teraz podzadaniem „${parent.title}”`
+      ? `${name} — teraz ${moving.length > 1 ? "podzadania" : "podzadanie"} „${parent.title}”`
       : nested
-        ? `Przeniesiono „${dragged?.title ?? ""}” w drzewie zadań`
-        : `Zmieniono kolejność „${dragged?.title ?? ""}”`;
+        ? `Przeniesiono ${name} w drzewie zadań`
+        : `Zmieniono kolejność: ${name}`;
     void run(ops, { text, undo });
   };
 
   return (
-    <DndContext sensors={sensors} collisionDetection={rowCollision} onDragMove={onDragMove} onDragEnd={onDragEnd} onDragCancel={reset}>
+    <DndContext sensors={sensors} collisionDetection={rowCollision} onDragStart={onDragStart} onDragMove={onDragMove} onDragEnd={onDragEnd} onDragCancel={reset}>
       <SortableContext items={[...ids]} strategy={verticalListSortingStrategy}>
         <NestTarget.Provider value={nestTarget}>
-          <ul className="divide-y divide-[var(--line)]">{children}</ul>
+          <Carried.Provider value={carried}>
+            <ul className="divide-y divide-[var(--line)]">{children}</ul>
+          </Carried.Provider>
         </NestTarget.Provider>
       </SortableContext>
     </DndContext>
@@ -137,10 +162,11 @@ export function SortableTaskList({ ids, children }: { ids: readonly string[]; ch
 export function SortableTaskItem(props: TaskItemProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: props.task.id });
   const nest = useContext(NestTarget) === props.task.id;
+  const carried = useContext(Carried)?.has(props.task.id) ?? false;
   return (
     <TaskItem
       {...props}
-      dnd={{ ref: setNodeRef, style: { transform: CSS.Transform.toString(transform), transition }, handle: { ...attributes, ...listeners }, dragging: isDragging, nest }}
+      dnd={{ ref: setNodeRef, style: { transform: CSS.Transform.toString(transform), transition }, handle: { ...attributes, ...listeners }, dragging: isDragging, nest, carried }}
     />
   );
 }

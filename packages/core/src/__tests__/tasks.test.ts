@@ -16,6 +16,9 @@ import {
   deleteTaskOps,
   descendants,
   dropTaskOps,
+  dropTasksOps,
+  draggedRoots,
+  nudgeTasksOps,
   endSeriesOps,
   moveTaskOps,
   nudgeTaskOps,
@@ -513,6 +516,58 @@ describe('dropTaskOps', () => {
     expect(dropTaskOps(tasks, 'b', 'c3', 'inside')).toBeNull(); // 5 poziomów
     const other = [...tasks, { id: 'x', parentId: null, listId: 'M', sortKey: 'k1' }];
     expect(dropTaskOps(other, 'x', 'b', 'inside')![0]!.patch).toMatchObject({ parent_id: 'b', list_id: 'L' });
+  });
+});
+
+describe('dropTasksOps (zaznaczenie)', () => {
+  // a(k1) → [a1(k1), a2(k2)], b(k2), c(k3), d(k4) → c1 → c2 → c3 (pod c)
+  const t = (id: string, parentId: string | null, sortKey: string) => ({ id, parentId, listId: 'L', sortKey });
+  const tasks = [t('a', null, 'k1'), t('a1', 'a', 'k1'), t('a2', 'a', 'k2'), t('b', null, 'k2'), t('c', null, 'k3'), t('d', null, 'k4'), t('c1', 'c', 'k1'), t('c2', 'c1', 'k1'), t('c3', 'c2', 'k1')];
+  const keyOf = (ops: { id: string; patch: Record<string, unknown> }[], id: string) => ops.find((op) => op.id === id)!.patch.sort_key as string;
+
+  it('do środka: wszystkie jako kolejne ostatnie podzadania, w kolejności zaznaczenia', () => {
+    const ops = dropTasksOps(tasks, ['b', 'd'], 'a', 'inside')!;
+    expect(ops.map((op) => op.id)).toEqual(['b', 'd']);
+    expect(ops.every((op) => op.patch.parent_id === 'a')).toBe(true);
+    expect('k2' < keyOf(ops, 'b') && keyOf(ops, 'b') < keyOf(ops, 'd')).toBe(true);
+  });
+
+  it('przed celem: blok między sąsiadami; podzadanie zaznaczone z rodzicem jedzie z nim', () => {
+    const ops = dropTasksOps(tasks, ['c', 'c1', 'd'], 'a', 'before')!;
+    expect(ops.map((op) => op.id)).toEqual(['c', 'd']);
+    expect(keyOf(ops, 'c') < keyOf(ops, 'd') && keyOf(ops, 'd') < 'k1').toBe(true);
+    expect(draggedRoots(tasks, ['c2', 'c', 'zz', 'c3'])).toEqual(['c']);
+  });
+
+  it('zmiana rodzica: podzadanie i zadanie główne obok podzadania innego zadania', () => {
+    const ops = dropTasksOps(tasks, ['a1', 'd'], 'c1', 'after')!;
+    expect(ops.find((op) => op.id === 'd')!.patch).toMatchObject({ parent_id: 'c' });
+    expect(ops.find((op) => op.id === 'a1')!.patch).toMatchObject({ parent_id: 'c' });
+  });
+
+  it('bez zmiany, cykl, za głęboko, na jedno z przeciąganych', () => {
+    expect(dropTasksOps(tasks, ['b', 'c'], 'a', 'after')).toEqual([]);
+    expect(dropTasksOps(tasks, ['b', 'c'], 'c2', 'after')).toBeNull();
+    expect(dropTasksOps(tasks, ['b', 'a'], 'c3', 'after')).toBeNull(); // a ma 2 poziomy
+    expect(dropTasksOps(tasks, ['b', 'd'], 'd', 'after')).toEqual([]);
+    expect(dropTasksOps(tasks, ['b', 'd'], 'd', 'inside')).toBeNull();
+  });
+
+  it('inna lista: poddrzewo przechodzi z rodzicem', () => {
+    const other = [...tasks, { id: 'x', parentId: null, listId: 'M', sortKey: 'k1' }, { id: 'x1', parentId: 'x', listId: 'M', sortKey: 'k1' }];
+    const ops = dropTasksOps(other, ['x', 'b'], 'a', 'inside')!;
+    expect(ops.find((op) => op.id === 'x')!.patch).toMatchObject({ parent_id: 'a', list_id: 'L' });
+    expect(ops.find((op) => op.id === 'x1')!.patch).toEqual({ list_id: 'L' });
+  });
+
+  it('krok w głąb / poziom wyżej dla zaznaczenia', () => {
+    const all = ['a', 'a1', 'a2', 'b', 'c', 'c1', 'c2', 'c3', 'd'];
+    const into = nudgeTasksOps(tasks, all, ['b', 'd'], 'in')!;
+    expect(into.filter((op) => op.patch.parent_id === 'a').map((op) => op.id)).toEqual(['b', 'd']);
+    expect(nudgeTasksOps(tasks, all, ['a', 'b'], 'in')).toBeNull();
+    const out = nudgeTasksOps(tasks, all, ['a1', 'a2'], 'out')!;
+    expect(out.map((op) => op.patch.parent_id)).toEqual([null, null]);
+    expect(nudgeTasksOps(tasks, all, ['a1', 'c1'], 'out')).toBeNull();
   });
 });
 
