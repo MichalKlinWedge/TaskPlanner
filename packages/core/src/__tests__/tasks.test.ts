@@ -19,6 +19,7 @@ import {
   dropTasksOps,
   draggedRoots,
   nudgeTasksOps,
+  treeMoveUndo,
   endSeriesOps,
   moveTaskOps,
   nudgeTaskOps,
@@ -568,6 +569,21 @@ describe('dropTasksOps (zaznaczenie)', () => {
     const out = nudgeTasksOps(tasks, all, ['a1', 'a2'], 'out')!;
     expect(out.map((op) => op.patch.parent_id)).toEqual([null, null]);
     expect(nudgeTasksOps(tasks, all, ['a1', 'c1'], 'out')).toBeNull();
+  });
+
+  it('wyżej / niżej blokiem; na skraju null; cofnięcie = poprzednie pola', () => {
+    const all = ['a', 'a1', 'a2', 'b', 'c', 'c1', 'c2', 'c3', 'd'];
+    const up = nudgeTasksOps(tasks, all, ['d', 'b'], 'up')!;
+    expect(up.map((op) => op.id)).toEqual(['b', 'd']);
+    expect(keyOf(up, 'b') < keyOf(up, 'd') && keyOf(up, 'd') < 'k1').toBe(true);
+    const down = nudgeTasksOps(tasks, all, ['a', 'b'], 'down')!;
+    expect(keyOf(down, 'a') > 'k3' && keyOf(down, 'b') < 'k4').toBe(true);
+    expect(nudgeTasksOps(tasks, all, ['a', 'b'], 'up')).toBeNull();
+    expect(nudgeTasksOps(tasks, all, ['c', 'd'], 'down')).toBeNull();
+    expect(treeMoveUndo(tasks, nudgeTasksOps(tasks, all, ['b', 'd'], 'in')!)).toEqual([
+      { table: 'tasks', id: 'b', patch: { parent_id: null, sort_key: 'k2' } },
+      { table: 'tasks', id: 'd', patch: { parent_id: null, sort_key: 'k4' } },
+    ]);
   });
 });
 

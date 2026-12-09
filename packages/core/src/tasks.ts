@@ -920,17 +920,19 @@ export function dropTasksOps(
 }
 
 /**
- * Krok w drzewie dla kilku zadań naraz (przeciągnięcie zaznaczenia w prawo / w lewo w miejscu):
- * `in` — na koniec podzadań rodzeństwa tuż nad pierwszym z nich (spoza zaznaczenia), `out` — poziom
- * wyżej, za wspólnym rodzicem. `null` = nie da się (brak rodzeństwa nad, różni rodzice, 4 poziomy).
+ * Krok w drzewie dla kilku zadań naraz (zaznaczenie; reguły jak `dropTasksOps`, kolejność z `visible`):
+ * `up` / `down` — blok przed poprzednim / za następnym widocznym rodzeństwem spoza zaznaczenia
+ * (rodzeństwo pierwszego / ostatniego), `in` — na koniec podzadań rodzeństwa tuż nad pierwszym,
+ * `out` — poziom wyżej, za wspólnym rodzicem. `null` = nie da się (skraj, różni rodzice, 4 poziomy).
  */
 export function nudgeTasksOps(
   tasks: readonly (TreeTask & Pick<ViewTask, 'listId' | 'sortKey'>)[],
   visible: readonly string[],
   ids: readonly string[],
-  move: 'in' | 'out',
+  move: TaskNudge,
 ): TaskOp[] | null {
-  const roots = draggedRoots(tasks, ids);
+  const order = new Map(visible.map((id, i) => [id, i]));
+  const roots = draggedRoots(tasks, ids).sort((a, b) => (order.get(a) ?? Infinity) - (order.get(b) ?? Infinity));
   const byId = new Map(tasks.map((t) => [t.id, t]));
   const first = byId.get(roots[0] ?? '');
   if (!first) return null;
@@ -939,9 +941,38 @@ export function nudgeTasksOps(
     return dropTasksOps(tasks, roots, first.parentId, 'after');
   }
   const chosen = new Set(roots);
-  const siblings = visible.filter((v) => byId.get(v)?.parentId === first.parentId && (first.parentId !== null || byId.get(v)?.listId === first.listId));
-  const previous = siblings.slice(0, siblings.indexOf(first.id)).filter((v) => !chosen.has(v)).at(-1);
-  return previous ? dropTasksOps(tasks, roots, previous, 'inside') : null;
+  const siblingsOf = (task: TreeTask & Pick<ViewTask, 'listId'>) =>
+    visible.filter((v) => byId.get(v)?.parentId === task.parentId && (task.parentId !== null || byId.get(v)?.listId === task.listId));
+  const before = (task: TreeTask & Pick<ViewTask, 'listId'>) => {
+    const siblings = siblingsOf(task);
+    return siblings.slice(0, siblings.indexOf(task.id)).filter((v) => !chosen.has(v)).at(-1);
+  };
+  if (move === 'down') {
+    const last = byId.get(roots.at(-1)!)!;
+    const siblings = siblingsOf(last);
+    const next = siblings.slice(siblings.indexOf(last.id) + 1).find((v) => !chosen.has(v));
+    return next ? dropTasksOps(tasks, roots, next, 'after') : null;
+  }
+  const previous = before(first);
+  if (!previous) return null;
+  return dropTasksOps(tasks, roots, previous, move === 'up' ? 'before' : 'inside');
+}
+
+/**
+ * „Cofnij” dla przeniesienia w drzewie (`dropTasksOps`, `nudgeTasksOps`): poprzednie wartości tych
+ * samych pól (kolejność, rodzic, lista).
+ */
+export function treeMoveUndo(tasks: readonly (TreeTask & Pick<ViewTask, 'listId' | 'sortKey'>)[], ops: readonly TaskOp[]): TaskOp[] {
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  return ops.flatMap((op): TaskOp[] => {
+    const t = byId.get(op.id);
+    if (!t) return [];
+    const before: Record<string, unknown> = {};
+    if ('sort_key' in op.patch) before.sort_key = t.sortKey;
+    if ('parent_id' in op.patch) before.parent_id = t.parentId ?? null;
+    if ('list_id' in op.patch) before.list_id = t.listId;
+    return [{ table: 'tasks', id: op.id, patch: before }];
+  });
 }
 
 /** Krok w drzewie listy bez przeciągania (telefon): wyżej / niżej wśród rodzeństwa, w głąb poprzedniego, poziom wyżej. */

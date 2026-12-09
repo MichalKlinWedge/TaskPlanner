@@ -1,13 +1,14 @@
 /**
  * Ekran listy zadań: sekcje (Zaległe / Dziś / dni / grupy) na `SectionList` (wirtualizacja przy
  * tysiącach zadań), cel przycisku „+” szybkiego dodawania w nagłówku (`useQuickAddTarget`) i pasek operacji na zaznaczonych (przy jednym
- * zaznaczonym zadaniu także „+ Podzadanie” — jak „+” przy wierszu na webie).
+ * zaznaczonym zadaniu także „+ Podzadanie” — jak „+” przy wierszu na webie; na liście z ręczną kolejnością
+ * „↑ ↓ ⇥ ⇤” przesuwają całe zaznaczenie — jak przeciąganie zaznaczonych na webie).
  * Otwarcie: najpierw ekran z pierwszymi wierszami bez gestów (`initialNumToRender`, `RowsInteractive`),
  * reszta wierszy i gesty przesunięcia w pierwszej wolnej chwili po narysowaniu.
  * Kolumny („Kolumny” widoku), które nie mieszczą się obok tytułu, przewijają wiersze w poziomie
  * (`WideList`); nagłówek ekranu i sekcje stoją wtedy w miejscu (`Sticky`).
  */
-import { canAddSubtask, keepShownSelection, nudgeTaskOps, type TaskNudge } from '@taskplanner/core';
+import { canAddSubtask, draggedRoots, keepShownSelection, nudgeTaskOps, nudgeTasksOps, plural, treeMoveUndo, type TaskNudge } from '@taskplanner/core';
 import { router, useFocusEffect, type Href } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
 import { BackHandler, Pressable, SectionList, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
@@ -226,7 +227,7 @@ export function Fab({ onPress, label = 'Dodaj zadanie', bottom = 16 }: { onPress
   );
 }
 
-/** `reorder` — widoczne wiersze drzewa z ręczną kolejnością (ekran listy): jedno zaznaczone zadanie można przesuwać. */
+/** `reorder` — widoczne wiersze drzewa z ręczną kolejnością (ekran listy): zaznaczone zadania można przesuwać (razem, z podzadaniami). */
 function BulkBar({ reorder }: { reorder?: readonly string[] }) {
   const p = usePalette();
   const data = useAppData();
@@ -236,7 +237,7 @@ function BulkBar({ reorder }: { reorder?: readonly string[] }) {
   // Podzadanie do jednego zaznaczonego (zaznaczyć da się tylko zadanie z listy do edycji).
   const singleTask = single ? data.tasks.find((t) => t.id === single) : undefined;
   const parent = singleTask?.kind === 'task' && canAddSubtask(data.tasks, singleTask.id) ? singleTask : null;
-  const nudgeable = !!single && !!reorder?.includes(single);
+  const nudgeable = !!reorder?.length && [...selected].every((id) => reorder.includes(id));
   // Systemowe „Wstecz” najpierw zdejmuje zaznaczenie.
   useFocusEffect(
     useCallback(() => {
@@ -248,9 +249,18 @@ function BulkBar({ reorder }: { reorder?: readonly string[] }) {
     }, [setSelected]),
   );
   const nudge = (move: TaskNudge) => {
-    const ops = single && reorder ? nudgeTaskOps(data.tasks, reorder, single, move) : null;
+    if (!reorder) return;
+    const moving = single ? [single] : draggedRoots(data.tasks, reorder.filter((id) => selected.has(id)));
+    const ops = single ? nudgeTaskOps(data.tasks, reorder, single, move) : nudgeTasksOps(data.tasks, reorder, moving, move);
     if (!ops) return notify('Tu nie można przesunąć: brak miejsca w tym kierunku albo ponad 4 poziomy zadań.');
-    if (ops.length) void run(ops);
+    if (!ops.length) return;
+    if (single) return void run(ops);
+    // Kilka naraz — z „Cofnij”, jak przeciągnięcie zaznaczonych na webie.
+    const parentId = ops.find((op) => moving.includes(op.id) && 'parent_id' in op.patch)?.patch.parent_id as string | null | undefined;
+    const parent = parentId ? data.tasks.find((t) => t.id === parentId) : undefined;
+    const name = plural(moving.length, ['zadanie', 'zadania', 'zadań']);
+    const text = parent ? `${name} — teraz podzadania „${parent.title}”` : parentId === null ? `${name} — teraz zadania główne` : `Przesunięto ${name}`;
+    void run(ops, { text, undo: treeMoveUndo(data.tasks, ops) });
   };
   // Pięć szerokich przycisków z podpisem; rzadsze akcje (i kosz — z dala od palca) w „Więcej”.
   const more = () =>

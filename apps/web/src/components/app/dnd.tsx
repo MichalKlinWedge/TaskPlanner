@@ -24,7 +24,7 @@ import {
 } from "@dnd-kit/core";
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { bulkTaskOps, draggedRoots, dropTasksOps, nudgeTaskOps, nudgeTasksOps, plural, relativeDay, type LocalDate, type TaskOp, type ViewTask } from "@taskplanner/core";
+import { bulkTaskOps, draggedRoots, dropTasksOps, nudgeTaskOps, nudgeTasksOps, plural, relativeDay, treeMoveUndo, type LocalDate, type TaskOp, type ViewTask } from "@taskplanner/core";
 import { createContext, useContext, useRef, useState, type ReactNode } from "react";
 
 import { useAppEnv } from "./app-env";
@@ -126,15 +126,7 @@ export function SortableTaskList({ ids, children }: { ids: readonly string[]; ch
     if (!ops.length) return;
     // „Cofnij” = poprzednie wartości tych samych pól (kolejność, rodzic, lista) — chybione upuszczenie robi z zadania podzadanie.
     const byId = new Map(data.tasks.map((t) => [t.id, t]));
-    const undo = ops.flatMap((op): TaskOp[] => {
-      const t = byId.get(op.id);
-      if (!t) return [];
-      const before: Record<string, unknown> = {};
-      if ("sort_key" in op.patch) before.sort_key = t.sortKey;
-      if ("parent_id" in op.patch) before.parent_id = t.parentId ?? null;
-      if ("list_id" in op.patch) before.list_id = t.listId;
-      return [{ table: "tasks", id: op.id, patch: before }];
-    });
+    const undo = treeMoveUndo(data.tasks, ops);
     const name = moving.length > 1 ? plural(moving.length, ["zadanie", "zadania", "zadań"]) : `„${byId.get(String(active.id))?.title ?? ""}”`;
     const nested = ops.some((op) => moving.includes(op.id) && "parent_id" in op.patch);
     const parent = plan.parentId ? byId.get(plan.parentId) : undefined;
