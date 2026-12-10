@@ -2,6 +2,7 @@
  * Załączniki i linki (M5, Etap 10): ścieżka pliku w Storage, wiersze `attachments`, link → zadanie
  * i uzupełnienie tytułu z podglądu strony (`link-preview`). Wspólne dla webu i telefonu.
  */
+import { DRIVE_LINK_TYPE, driveLink, drivePreviewTitle } from './drive-links.ts';
 import { formatBytes } from './format.ts';
 import { uuidv7 } from './ids.ts';
 import type { MarkdownTextEdit } from './markdown-edit.ts';
@@ -38,10 +39,12 @@ export function parseHttpUrl(text: string): URL | null {
 /** Czy tekst to sam adres (tytuł do uzupełnienia z podglądu strony). */
 export const isUrlOnly = (text: string): boolean => findUrl(text.trim()) === text.trim() && text.trim() !== '';
 
-/** Krótka nazwa linku bez podglądu: host bez `www.` i początek ścieżki. */
+/** Krótka nazwa linku bez podglądu: host bez `www.` i początek ścieżki; link Dysku → „Arkusz Google” itp. */
 export function linkName(url: string): string {
   const parsed = parseHttpUrl(url);
   if (!parsed) return url.slice(0, 255);
+  const drive = driveLink(url);
+  if (drive) return DRIVE_LINK_TYPE[drive.type];
   const path = decodeSafe(parsed.pathname).replace(/\/$/, '');
   const name = `${parsed.hostname.replace(/^www\./, '')}${path}`;
   return name.length > 80 ? `${name.slice(0, 79)}…` : name;
@@ -173,7 +176,7 @@ export function normalizePreview(value: unknown): AttachmentPreview {
  * to wciąż sam adres (użytkownik nie zdążył go zmienić).
  */
 export function linkPreviewOps(attachment: { id: string; url: string }, task: { id: string; title: string } | null, preview: AttachmentPreview): TaskOp[] {
-  const title = clean(preview.title, 500);
+  const title = drivePreviewTitle(attachment.url, clean(preview.title, 500));
   const ops: TaskOp[] = [{ table: 'attachments', id: attachment.id, patch: { preview, ...(title && { name: title.slice(0, 255) }) } }];
   if (task && title && task.title.trim() === attachment.url) ops.push({ table: 'tasks', id: task.id, patch: { title } });
   return ops;

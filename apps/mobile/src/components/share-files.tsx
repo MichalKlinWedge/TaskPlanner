@@ -1,10 +1,11 @@
 /**
- * Pliki udostępnione z innej aplikacji (M23, D4: PDF z poczty, `.eml`, zdjęcie z galerii) → dokumenty projektu:
+ * Pliki i linki udostępnione z innej aplikacji (M23, D4: PDF z poczty, `.eml`, zdjęcie z galerii) → dokumenty projektu:
  * nowe dokumenty w wybranym folderze (`.eml` = import maila z wątkiem i załącznikami) albo nowa wersja wybranego
  * dokumentu (opcjonalnie od razu „Gotowy” — np. skan podpisanego protokołu). Ostatni folder pamięta urządzenie
  * (kv `documents.shareFolder`). Działa offline: dokumenty w lokalnej bazie, pliki w kolejce.
+ * Link (`link`, np. z aplikacji Dysku Google — G0) = dokument-link w folderze albo nowa wersja dokumentu-linku.
  */
-import { compareText, DOCUMENT_STATUS, folderTree, formatBytes, plural, type DocItem, type FolderNode } from '@taskplanner/core';
+import { compareText, DOCUMENT_STATUS, DRIVE_LINK_ICON, DRIVE_LINK_TYPE, driveLink, folderTree, formatBytes, linkName, plural, type DocItem, type FolderNode } from '@taskplanner/core';
 import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { BackHandler, StyleSheet, Text, View } from 'react-native';
@@ -21,7 +22,7 @@ const LAST_FOLDER = 'documents.shareFolder';
 
 type Target = { kind: 'folder'; node: FolderNode; workspaceId: string } | { kind: 'version'; doc: DocItem };
 
-export function ShareFiles({ files, onDone }: { files: PickedFile[]; onDone: () => void }) {
+export function ShareFiles({ files = [], link, onDone }: { files?: PickedFile[]; link?: { url: string; title: string | null }; onDone: () => void }) {
   const p = usePalette();
   const data = useAppData();
   const all = useDocsData(null);
@@ -47,7 +48,8 @@ export function ShareFiles({ files, onDone }: { files: PickedFile[]; onDone: () 
   const docs = useDocsData(workspaceId);
   const actions = useDocumentActions(data, docs, workspaceId);
   const mails = files.filter((f) => isEmailFile({ name: f.name, mime: f.mime }));
-  const single = files.length === 1 && !mails.length;
+  const single = link ? true : files.length === 1 && !mails.length;
+  const drive = link ? driveLink(link.url) : null;
 
   const chooseFolder = async () => {
     const picked = await pickOption(
@@ -63,7 +65,7 @@ export function ShareFiles({ files, onDone }: { files: PickedFile[]; onDone: () 
   };
   const chooseDocument = async () => {
     const editable = all.documents
-      .filter((d) => !d.deletedAt && d.kind === 'file' && canEditDocs(data, d.workspaceId, d.listId))
+      .filter((d) => !d.deletedAt && d.kind === (link ? 'link' : 'file') && canEditDocs(data, d.workspaceId, d.listId))
       .sort((a, b) => Number(b.status === 'required') - Number(a.status === 'required') || compareText(a.title, b.title));
     if (!editable.length) return;
     const doc = await pickOption(
@@ -76,7 +78,16 @@ export function ShareFiles({ files, onDone }: { files: PickedFile[]; onDone: () 
 
   const add = async () => {
     if (!target) return;
-    if (target.kind === 'folder') {
+    if (link && target.kind === 'folder') {
+      writeJson(LAST_FOLDER, target.node.id);
+      const id = await actions.addLink(target.node, link.url, link.title);
+      if (!id) return;
+      setResult({ text: `Dodano „${link.title?.trim() || linkName(link.url)}” do „${target.node.name}”.`, open: () => openDocument(id) });
+    } else if (link && target.kind === 'version') {
+      const doc = target.doc;
+      if (!(await actions.addLinkVersion(doc, link.url))) return;
+      setResult({ text: `„${doc.title}” — nowa wersja.`, open: () => openDocument(doc.id) });
+    } else if (target.kind === 'folder') {
       writeJson(LAST_FOLDER, target.node.id);
       const added = await actions.addFiles(target.node, files);
       if (!added.length) return;
@@ -106,6 +117,17 @@ export function ShareFiles({ files, onDone }: { files: PickedFile[]; onDone: () 
   return (
     <View style={{ gap: 12 }}>
       <View style={[styles.box, { borderColor: p.border, backgroundColor: p.card }]}>
+        {link ? (
+          <>
+            <Text style={{ color: p.fg }} numberOfLines={2}>
+              {drive ? DRIVE_LINK_ICON[drive.type] : '🔗'} {link.title?.trim() || linkName(link.url)}
+            </Text>
+            <Text style={{ color: p.muted, fontSize: 12 }} numberOfLines={1}>
+              {drive ? `${DRIVE_LINK_TYPE[drive.type]} · ` : ''}
+              {link.url}
+            </Text>
+          </>
+        ) : null}
         {files.map((f, i) => (
           <Text key={`${f.uri}:${i}`} style={{ color: p.fg }} numberOfLines={1}>
             {isEmailFile({ name: f.name, mime: f.mime }) ? '✉️' : '📄'} {f.name || 'plik'}
@@ -113,12 +135,14 @@ export function ShareFiles({ files, onDone }: { files: PickedFile[]; onDone: () 
           </Text>
         ))}
       </View>
-      <Text style={{ color: p.muted }}>{mails.length ? 'Maile trafią do folderu razem z załącznikami i wątkiem.' : 'Dodaj jako nowe dokumenty albo nową wersję istniejącego dokumentu.'}</Text>
+      <Text style={{ color: p.muted }}>
+        {link ? 'Dodaj jako dokument-link w folderze albo nową wersję istniejącego linku.' : mails.length ? 'Maile trafią do folderu razem z załącznikami i wątkiem.' : 'Dodaj jako nowe dokumenty albo nową wersję istniejącego dokumentu.'}
+      </Text>
       <View style={styles.chips}>
         <Chip label={target?.kind === 'folder' ? `📁 ${target.node.name}` : '📁 Wybierz folder…'} selected={target?.kind === 'folder'} onPress={() => void chooseFolder()} />
         {single ? <Chip label={target?.kind === 'version' ? `📄 ${target.doc.title}` : '📄 Nowa wersja dokumentu…'} selected={target?.kind === 'version'} onPress={() => void chooseDocument()} /> : null}
       </View>
-      {target?.kind === 'version' ? <Chip label="Oznacz jako „Gotowy” (np. podpisany)" selected={ready} onPress={() => setReady((r) => !r)} /> : null}
+      {target?.kind === 'version' && !link ? <Chip label="Oznacz jako „Gotowy” (np. podpisany)" selected={ready} onPress={() => setReady((r) => !r)} /> : null}
       {!folders.length ? <Text style={{ color: p.muted }}>Nie masz folderów dokumentów, do których możesz dodawać — każdy projekt ma swój folder.</Text> : null}
       <Row>
         <Button title={target?.kind === 'version' ? 'Dodaj wersję' : 'Dodaj'} disabled={!target} onPress={() => void add()} />

@@ -9,6 +9,7 @@
  */
 import { attachmentView, linkName, storageFileName } from './attachments.ts';
 import { addDays } from './dates.ts';
+import { DRIVE_LINK_ICON, DRIVE_LINK_TYPE, driveLink, sameDriveFile, type DriveLink } from './drive-links.ts';
 import { compareText } from './format.ts';
 import { uuidv5, uuidv7 } from './ids.ts';
 import type { AttachmentPreview, DocumentRelations, EmailMeta } from './schemas/model.ts';
@@ -500,6 +501,47 @@ export async function sha256Hex(data: ArrayBuffer | Uint8Array): Promise<string>
 }
 
 export const documentView = (version: Pick<DocVersion, 'mime' | 'url'> | null) => (version?.url ? 'link' : attachmentView(version?.mime));
+
+/** Link Dysku Google bieżącej wersji dokumentu-linku (G0) albo `null`. */
+export function documentDriveLink(doc: Pick<DocItem, 'id' | 'kind' | 'currentVersionId'>, versions: readonly DocVersion[]): DriveLink | null {
+  return doc.kind === 'link' ? driveLink(currentVersion(doc, versions)?.url) : null;
+}
+
+/** Linki Dysku dokumentów-linków (id dokumentu → link) — jedno przejście dla listy dokumentów. */
+export function documentDriveLinks(docs: readonly DocItem[], versions: readonly DocVersion[]): Map<string, DriveLink> {
+  const latest = new Map<string, DocVersion>();
+  const byId = new Map<string, DocVersion>();
+  for (const v of versions) {
+    if (v.deletedAt) continue;
+    byId.set(v.id, v);
+    const prev = latest.get(v.documentId);
+    // Ta sama kolejność co `documentVersions`: czas dodania, potem id.
+    if (!prev || prev.uploadedAt < v.uploadedAt || (prev.uploadedAt === v.uploadedAt && prev.id < v.id)) latest.set(v.documentId, v);
+  }
+  const out = new Map<string, DriveLink>();
+  for (const d of docs) {
+    if (d.kind !== 'link') continue;
+    const pinned = d.currentVersionId ? byId.get(d.currentVersionId) : undefined;
+    const version = (pinned?.documentId === d.id ? pinned : undefined) ?? latest.get(d.id);
+    const link = driveLink(version?.url);
+    if (link) out.set(d.id, link);
+  }
+  return out;
+}
+
+/** Ikona dokumentu: rodzaj, a link Dysku — rodzaj pliku Google (📗 arkusz, 📘 dokument…). */
+export function documentIcon(kind: DocumentKind, drive: DriveLink | null | undefined, icons: Record<DocumentKind, string>): string {
+  return drive ? DRIVE_LINK_ICON[drive.type] : icons[kind];
+}
+
+/** Opis rodzaju dokumentu z uwzględnieniem linku Dysku („Arkusz Google”). */
+export const documentKindLabel = (kind: DocumentKind, drive: DriveLink | null | undefined, labels: Record<DocumentKind, string>): string =>
+  drive ? DRIVE_LINK_TYPE[drive.type] : labels[kind];
+
+/** Nowa wersja-link powtarzająca bieżący plik Dysku (inny adres tego samego pliku) → komunikat, inaczej `null`. */
+export function driveVersionProblem(doc: Pick<DocItem, 'id' | 'currentVersionId'>, versions: readonly DocVersion[], url: string): string | null {
+  return sameDriveFile(currentVersion(doc, versions)?.url, url) ? 'To ten sam plik na Dysku Google co bieżąca wersja — zmiany w nim widać pod tym samym linkiem.' : null;
+}
 
 // ── Foldery inteligentne ─────────────────────────────────────────────────────────────────────
 

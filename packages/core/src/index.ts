@@ -20,6 +20,7 @@ export * from './dates.ts';
 export * from './day-planner.ts';
 export * from './dependencies.ts';
 export * from './documents.ts';
+export * from './drive-links.ts';
 export * from './task-documents.ts';
 export * from './document-bulk.ts';
 export * from './document-relations.ts';

@@ -5,8 +5,10 @@
  * zadanie z samym adresem w tytule dostaje tytuł strony z `link-preview` — offline po synchronizacji.
  * Po dodaniu udostępnionego: „Gotowe” wraca do aplikacji, z której przyszło (bez ponownej klawiatury).
  * Udostępnione pliki (PDF, `.eml`, zdjęcia) idą do dokumentów projektu (`ShareFiles`, M23 D4).
+ * Link Dysku Google (aplikacja Dysku → Udostępnij) od razu proponuje dokument projektu (G0), inny link —
+ * na żądanie („📄 Do dokumentów projektu”); w obie strony można się przełączyć przed dodaniem.
  */
-import { sharedText } from '@taskplanner/core';
+import { driveLink, sharedText } from '@taskplanner/core';
 import { router } from 'expo-router';
 import { useShareIntentContext } from 'expo-share-intent';
 import { useState } from 'react';
@@ -30,6 +32,24 @@ export default function ShareScreen() {
   const incoming = hasShareIntent ? shareIntent.files : null;
   if (incoming?.length && kept?.from !== incoming) setKept({ from: incoming, files: incoming.map((f) => ({ uri: f.path, name: f.fileName, mime: f.mimeType, size: f.size ?? undefined })) });
   const files = kept?.files ?? null;
+  // Link jako dokument: zostaje po `resetShareIntent` (ekran wyniku), nowy adres ustawia go od nowa (Dysk = od razu).
+  const [docLink, setDocLink] = useState<{ url: string; title: string | null } | null>(null);
+  const [seen, setSeen] = useState<string | null>(null);
+  const sharedUrl = shared?.url ?? null;
+  const asLink = shared && sharedUrl ? { url: sharedUrl, title: shared.text !== sharedUrl ? shared.text : null } : null;
+  if (sharedUrl && seen !== sharedUrl) {
+    setSeen(sharedUrl);
+    setDocLink(driveLink(sharedUrl) ? asLink : null);
+  }
+
+  if (docLink && !files) {
+    return (
+      <ScrollView style={{ backgroundColor: p.bg }} contentContainerStyle={styles.wrap} keyboardShouldPersistTaps="handled">
+        <ShareFiles key={docLink.url} link={docLink} onDone={resetShareIntent} />
+        {hasShareIntent ? <Button kind="secondary" title="Zamiast tego: zadanie" onPress={() => setDocLink(null)} /> : null}
+      </ScrollView>
+    );
+  }
 
   if (files) {
     return (
@@ -78,6 +98,7 @@ export default function ShareScreen() {
       )}
       {done ? null : (
         <>
+          {asLink ? <Button kind="secondary" title="📄 Do dokumentów projektu" onPress={() => setDocLink(asLink)} /> : null}
           {saved ? <Text style={{ color: p.ok }}>{saved}</Text> : null}
           <Button kind="secondary" title="Dziś" onPress={() => router.replace('/today')} />
         </>

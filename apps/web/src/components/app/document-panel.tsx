@@ -29,6 +29,12 @@ import {
   isOpen,
   linkDocumentOps,
   linkRoleProblem,
+  documentDriveLink,
+  documentIcon,
+  documentKindLabel,
+  DRIVE_LINK_ICON,
+  driveLink,
+  driveVersionProblem,
   linkVersionOp,
   moveDocumentsOps,
   normalizeText,
@@ -70,6 +76,12 @@ import { Field, PanelFrame, TitleField } from "./task-panel";
 import { Button, CommitInput, Input, inputClass, Select } from "./ui";
 
 type Row = Record<string, string | number | null>;
+
+/** Ikona rodzaju pliku Google przed nazwą wersji-linku Dysku. */
+const driveIconPrefix = (url: string) => {
+  const drive = driveLink(url);
+  return drive ? `${DRIVE_LINK_ICON[drive.type]} ` : null;
+};
 
 export const KIND_ICON: Record<DocumentKind, string> = {
   file: "📄",
@@ -244,6 +256,7 @@ function DocumentDetails({ doc, docs, workspaceId }: { doc: DocItem; docs: Docum
   const picker = useRef<HTMLInputElement>(null);
   const versions = documentVersions(docs.versions, doc.id);
   const current = currentVersion(doc, docs.versions);
+  const drive = documentDriveLink(doc, docs.versions);
   const waiting = api.pending.filter((p) => p.documentId === doc.id && !versions.some((v) => v.id === p.id));
   const folders = flattenFolders(tree);
   const path = folderPath(tree, doc.folderId);
@@ -262,6 +275,8 @@ function DocumentDetails({ doc, docs, workspaceId }: { doc: DocItem; docs: Docum
   const addLinkVersion = () => {
     const parsed = parseHttpUrl(url);
     if (!parsed) return notify("Podaj adres zaczynający się od http:// albo https://");
+    const same = driveVersionProblem(doc, docs.versions, parsed.href);
+    if (same) return notify(same);
     const op = linkVersionOp(doc.id, parsed.href);
     const reset = doc.currentVersionId ? documentPatchOps(doc, { current_version_id: null }) : { ops: [], undo: [] };
     void run([op, ...reset.ops], {
@@ -298,8 +313,8 @@ function DocumentDetails({ doc, docs, workspaceId }: { doc: DocItem; docs: Docum
         )}
         <div data-testid="doc-panel" data-panel-document={doc.id}>
           <fieldset disabled={!editable} className="m-0 flex min-w-0 items-start gap-2 border-0 p-0 disabled:opacity-60">
-            <span aria-hidden className="mt-1 shrink-0 text-lg leading-tight" title={DOCUMENT_KIND[doc.kind]}>
-              {KIND_ICON[doc.kind]}
+            <span aria-hidden className="mt-1 shrink-0 text-lg leading-tight" title={documentKindLabel(doc.kind, drive, DOCUMENT_KIND)}>
+              {documentIcon(doc.kind, drive, KIND_ICON)}
             </span>
             <TitleField
               key={`${doc.id}:${doc.title}`}
@@ -421,6 +436,7 @@ function DocumentDetails({ doc, docs, workspaceId }: { doc: DocItem; docs: Docum
                   <span className="w-7 shrink-0 text-xs text-[var(--muted)]">v{i + 1}</span>
                   {v.url ? (
                     <a href={v.url} target="_blank" rel="noopener noreferrer" className="min-w-0 flex-1 truncate hover:underline">
+                      {driveIconPrefix(v.url)}
                       {v.name}
                     </a>
                   ) : (

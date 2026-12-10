@@ -18,6 +18,8 @@ import {
   folderDocs,
   folderNameProblem,
   folderPath,
+  documentDriveLinks,
+  linkName,
   linkVersionOp,
   moveFolderOps,
   moveFolderProblem,
@@ -32,7 +34,7 @@ import {
   type TaskOp,
 } from '@taskplanner/core';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { BackHandler, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { confirm, useTaskActions } from '@/components/actions';
@@ -98,6 +100,7 @@ export default function DocumentsScreen() {
   const [url, setUrl] = useState('');
 
   const searching = !!query.trim();
+  const driveLinks = useMemo(() => documentDriveLinks(docs.documents, docs.versions), [docs.documents, docs.versions]);
   const shown = searching ? searchDocs(docs.documents, query) : smart ? smartFolderDocs(smart, docs.documents, today) : node ? folderDocs(docs.documents, node.id) : [];
   const subfolders = searching || smart ? [] : node ? node.children : tree;
   const editable = node ? actions.canEdit(node.listId) : !smart && actions.canEdit(null);
@@ -154,13 +157,15 @@ export default function DocumentsScreen() {
         return notify(error instanceof Error ? error.message : String(error));
       }
     } else if (adding && node) {
-      const problem = documentTitleProblem(name);
-      if (problem) return notify(problem);
       const link = adding === 'link' ? parseHttpUrl(url) : null;
       if (adding === 'link' && !link) return notify('Podaj adres zaczynający się od http:// albo https://');
-      const made = createDocumentOps({ folder: node, kind: adding === 'link' ? 'link' : adding === 'note' ? 'note' : 'file', title: name, status: adding === 'required' ? 'required' : 'draft' });
+      // Link bez nazwy: „Arkusz Google” / host strony (`linkName`).
+      const title = name.trim() || (link ? linkName(link.href) : '');
+      const problem = documentTitleProblem(title);
+      if (problem) return notify(problem);
+      const made = createDocumentOps({ folder: node, kind: adding === 'link' ? 'link' : adding === 'note' ? 'note' : 'file', title, status: adding === 'required' ? 'required' : 'draft' });
       const ops: TaskOp[] = link ? [...made.ops, linkVersionOp(made.id, link.href)] : made.ops;
-      void run(ops, { text: `Dodano „${name.trim()}”`, undo: made.undo });
+      void run(ops, { text: `Dodano „${title}”`, undo: made.undo });
       openDocument(made.id);
     }
     setAdding(null);
@@ -279,7 +284,7 @@ export default function DocumentsScreen() {
             autoFocus
             value={name}
             onChangeText={setName}
-            placeholder={adding === 'folder' || adding === 'rename' ? 'Nazwa folderu' : 'Nazwa dokumentu'}
+            placeholder={adding === 'folder' || adding === 'rename' ? 'Nazwa folderu' : adding === 'link' ? 'Nazwa (puste = z adresu)' : 'Nazwa dokumentu'}
             placeholderTextColor={p.muted}
             onSubmitEditing={adding === 'link' ? undefined : submit}
             style={[styles.search, { color: p.fg, borderColor: p.border }]}
@@ -340,6 +345,7 @@ export default function DocumentsScreen() {
           <DocRow
             key={d.id}
             doc={d}
+            drive={driveLinks.get(d.id)}
             today={today}
             author={authorOf(d.createdBy)}
             timeZone={data.settings.timeZone}

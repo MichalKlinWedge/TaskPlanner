@@ -22,6 +22,7 @@ import {
   deleteFolderOps,
   documentListDate,
   documentTitleProblem,
+  DOCUMENT_KIND,
   documentVersions,
   fileProblem,
   findNode,
@@ -30,6 +31,10 @@ import {
   folderNameProblem,
   folderPath,
   isOpen,
+  documentDriveLink,
+  documentIcon,
+  documentKindLabel,
+  linkName,
   linkVersionOp,
   localDateTimeAt,
   moveFolderOps,
@@ -317,18 +322,20 @@ function DocumentsScreen({ id, workspaceId, docs, picker }: { id?: string; works
         return notify(error instanceof Error ? error.message : String(error));
       }
     } else if (node) {
-      const problem = documentTitleProblem(name);
-      if (problem) return notify(problem);
       const url = adding === "link" ? parseHttpUrl(String(form.get("url") ?? "")) : null;
       if (adding === "link" && !url) return notify("Podaj adres zaczynający się od http:// albo https://");
+      // Link bez nazwy: „Arkusz Google” / host strony (`linkName`).
+      const title = name.trim() || (url ? linkName(url.href) : "");
+      const problem = documentTitleProblem(title);
+      if (problem) return notify(problem);
       const made = createDocumentOps({
         folder: node,
         kind: adding === "link" ? "link" : adding === "note" ? "note" : "file",
-        title: name,
+        title,
         status: adding === "required" ? "required" : "draft",
       });
       const ops: TaskOp[] = url ? [...made.ops, linkVersionOp(made.id, url.href)] : made.ops;
-      void run(ops, { text: `Dodano „${name.trim()}”`, undo: made.undo });
+      void run(ops, { text: `Dodano „${title}”`, undo: made.undo });
       openDocument(made.id);
     }
     setAdding(null);
@@ -467,8 +474,8 @@ function DocumentsScreen({ id, workspaceId, docs, picker }: { id?: string; works
                 <Input
                   name="name"
                   autoFocus
-                  required
-                  placeholder={adding === "folder" ? "Nazwa folderu" : "Nazwa dokumentu"}
+                  required={adding !== "link"}
+                  placeholder={adding === "folder" ? "Nazwa folderu" : adding === "link" ? "Nazwa (puste = z adresu, np. „Arkusz Google”)" : "Nazwa dokumentu"}
                   aria-label={adding === "folder" ? "Nazwa folderu" : "Nazwa dokumentu"}
                   className="min-w-48 flex-1 text-sm"
                   onKeyDown={(e) => e.key === "Escape" && setAdding(null)}
@@ -770,6 +777,7 @@ function DocRow({
   const added = dateLabel(doc, today, timeZone);
   const [over, setOver] = useState(false);
   const count = documentVersions(versions, doc.id).length;
+  const drive = documentDriveLink(doc, versions);
   const { pending } = useAttachments();
   const waiting = pending.filter((p) => p.documentId === doc.id && !versions.some((v) => v.id === p.id)).length;
   return (
@@ -809,7 +817,9 @@ function DocRow({
         aria-label={`Zaznacz „${doc.title}”`}
         data-testid="document-check"
       />
-      <span aria-hidden>{KIND_ICON[doc.kind]}</span>
+      <span aria-hidden title={documentKindLabel(doc.kind, drive, DOCUMENT_KIND)}>
+        {documentIcon(doc.kind, drive, KIND_ICON)}
+      </span>
       <span className="flex min-w-0 flex-1 items-center gap-1.5">
         <button
           type="button"

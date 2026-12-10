@@ -95,6 +95,18 @@ Model: każdy użytkownik podpina własny klucz (BYOK), klucz w Vault, zapytania
 
 **Wniosek:** aplikacja OAuth w stanie *In production* (bez weryfikacji); odnawianie kanałów `watch` codziennie.
 
+## Google Drive API (rozpoznanie 10.12.2026, jeszcze nieużywane — plan `docs/DOKUMENTY_GOOGLE_DRIVE.md`)
+| Warunek | Wartość | Pewność | Źródło |
+|---|---|---|---|
+| Zakresy | `drive.file`, `drive.appdata`, `drive.install` **niewrażliwe**; `drive`, `drive.readonly`, `drive.metadata.readonly` **ograniczone** (weryfikacja + ocena bezpieczeństwa, gdy dane są na serwerze) | W | developers.google.com/workspace/drive/api/guides/api-specific-auth |
+| `drive.file` | pliki utworzone przez aplikację albo wskazane przez użytkownika w Google Picker; folder wybrany w Pickerze nie daje dostępu do plików już w nim leżących (zgłoszenia społeczności, dokumentacja milczy) | W / N | j.w.; groups.google.com/g/google-apps-script-community |
+| Picker | web: token dostępu w przeglądarce (`setOAuthToken`); Android/desktop: przez systemową przeglądarkę w trakcie autoryzacji, tylko sam `drive.file` | W | developers.google.com/workspace/drive/picker/guides/overview, …/desktop-mobile-picker |
+| Powiadomienia | `changes.watch` maks. 1 tydzień, `files.watch` maks. 1 dzień, domyślnie 1 h; bez automatycznego odnawiania; puste treści | W | developers.google.com/workspace/drive/api/guides/push |
+| Eksport | `files.export` maks. 10 MB treści | W | developers.google.com/workspace/drive/api/reference/rest/v3/files/export |
+| Limity | 325 000 jednostek/min/użytkownik, 1 000 000/min/projekt; odczyt 5, lista 100, edycja 50, pobranie 200 | W | developers.google.com/workspace/drive/api/guides/limits |
+
+**Wniosek:** tylko `drive.file` + Picker; zakresy ograniczone odrzucone jak Gmail API (D23).
+
 ## Cloudflare (Email Routing + Email Workers)
 | Warunek | Wartość | Pewność | Źródło |
 |---|---|---|---|

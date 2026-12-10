@@ -27,6 +27,11 @@ import {
   folderPath,
   formatBytes,
   isOpen,
+  documentDriveLink,
+  documentIcon,
+  documentKindLabel,
+  driveLink,
+  driveVersionProblem,
   linkVersionOp,
   parseHttpUrl,
   relationCandidates,
@@ -92,6 +97,7 @@ function DocumentDetails({ doc, docs, workspaceId }: { doc: DocItem; docs: DocsD
   const [url, setUrl] = useState('');
   const versions = documentVersions(docs.versions, doc.id);
   const current = currentVersion(doc, docs.versions);
+  const drive = documentDriveLink(doc, docs.versions);
   const waiting = usePendingFiles().filter((f) => f.documentId === doc.id && !versions.some((v) => v.id === f.id));
   const path = folderPath(tree, doc.folderId);
 
@@ -114,7 +120,7 @@ function DocumentDetails({ doc, docs, workspaceId }: { doc: DocItem; docs: DocsD
   };
   const versionMenu = async (v: DocVersion, index: number) => {
     const action = await pickOption<'open' | 'share' | 'current' | 'remove'>(`v${index + 1} · ${v.name}`, [
-      { label: v.url ? 'Otwórz w przeglądarce' : 'Podgląd', value: 'open' },
+      { label: v.url ? (driveLink(v.url) ? 'Otwórz w aplikacji Google' : 'Otwórz w przeglądarce') : 'Podgląd', value: 'open' },
       ...(v.url ? [] : [{ label: 'Udostępnij / zapisz', value: 'share' as const }]),
       ...(editable && v.id !== current?.id ? [{ label: 'Ustaw jako bieżącą', value: 'current' as const }] : []),
       ...(editable ? [{ label: 'Usuń wersję', value: 'remove' as const }] : []),
@@ -140,6 +146,8 @@ function DocumentDetails({ doc, docs, workspaceId }: { doc: DocItem; docs: DocsD
   const addLinkVersion = () => {
     const parsed = parseHttpUrl(url);
     if (!parsed) return notify('Podaj adres zaczynający się od http:// albo https://');
+    const same = driveVersionProblem(doc, docs.versions, parsed.href);
+    if (same) return notify(same);
     const op = linkVersionOp(doc.id, parsed.href);
     const reset = doc.currentVersionId ? documentPatchOps(doc, { current_version_id: null }) : { ops: [], undo: [] };
     void run([op, ...reset.ops], { text: 'Dodano wersję linku', undo: [{ table: 'document_versions', id: op.id, patch: { deleted_at: new Date().toISOString() } }, ...reset.undo] });
@@ -164,7 +172,7 @@ function DocumentDetails({ doc, docs, workspaceId }: { doc: DocItem; docs: DocsD
 
   return (
     <Screen>
-      <Stack.Screen options={{ title: DOCUMENT_KIND[doc.kind] }} />
+      <Stack.Screen options={{ title: documentKindLabel(doc.kind, drive, DOCUMENT_KIND) }} />
       {path.length ? (
         <Text style={{ color: p.muted, fontSize: 13 }} numberOfLines={2}>
           📂{' '}
@@ -178,7 +186,7 @@ function DocumentDetails({ doc, docs, workspaceId }: { doc: DocItem; docs: DocsD
       ) : null}
       {editable ? null : <Text style={{ color: p.muted, fontSize: 13 }}>Dokument jest udostępniony Ci tylko do podglądu — nie da się go zmienić.</Text>}
       <View style={styles.head}>
-        <Text style={{ fontSize: 22 }}>{DOC_ICON[doc.kind]}</Text>
+        <Text style={{ fontSize: 22 }}>{documentIcon(doc.kind, drive, DOC_ICON)}</Text>
         <TextInput
           value={title ?? doc.title}
           editable={editable}

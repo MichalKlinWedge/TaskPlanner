@@ -11,10 +11,14 @@ import {
   createDocumentOps,
   DOCUMENT_DATE_KIND,
   DOCUMENT_STATUS,
+  documentIcon,
   documentListDate,
   documentPatchOps,
+  driveVersionProblem,
   duplicateVersion,
   fileProblem,
+  linkName,
+  linkVersionOp,
   localDateTimeAt,
   moveDocumentsOps,
   plural,
@@ -25,6 +29,7 @@ import {
   type AccountPerson,
   type DocItem,
   type DocumentStatus,
+  type DriveLink,
   type FolderNode,
   type NewFile,
   type TaskOp,
@@ -192,7 +197,32 @@ export function useDocumentActions(data: AppData, docs: DocsData, workspaceId: s
     await run(moved.ops, { text: `Przeniesiono do „${target.name}”`, undo: moved.undo });
   };
 
-  return { canEdit, addFiles, addVersions, moveDocs };
+  /** Nowy dokument-link w folderze (udostępniony link, np. z aplikacji Dysku Google); tytuł pusty = z adresu. */
+  const addLink = async (target: FolderNode, url: string, title: string | null): Promise<string | null> => {
+    if (!canEdit(target.listId)) {
+      notify('Do tego folderu nie możesz dodawać.');
+      return null;
+    }
+    const name = (title?.trim() || linkName(url)).slice(0, 255);
+    const made = createDocumentOps({ folder: target, kind: 'link', title: name, status: 'draft' });
+    await run([...made.ops, linkVersionOp(made.id, url)], { text: `Dodano „${name}” do „${target.name}”`, undo: made.undo });
+    return made.id;
+  };
+
+  /** Link jako nowa (bieżąca) wersja dokumentu-linku; ten sam plik Dysku co bieżąca wersja — odmowa. */
+  const addLinkVersion = async (doc: DocItem, url: string): Promise<boolean> => {
+    const same = driveVersionProblem(doc, docs.versions, url);
+    if (same) {
+      notify(same);
+      return false;
+    }
+    const op = linkVersionOp(doc.id, url);
+    const reset = doc.currentVersionId ? documentPatchOps(doc, { current_version_id: null }) : { ops: [], undo: [] };
+    await run([op, ...reset.ops], { text: `„${doc.title}” — nowa wersja`, undo: [{ table: 'document_versions', id: op.id, patch: { deleted_at: new Date().toISOString() } }, ...reset.undo] });
+    return true;
+  };
+
+  return { canEdit, addFiles, addVersions, addLink, addLinkVersion, moveDocs };
 }
 
 export const DOC_ICON: Record<DocItem['kind'], string> = { file: '📄', link: '🔗', email: '✉️', note: '📝' };
@@ -247,6 +277,7 @@ export function docDateLabel(doc: DocItem, today: string, timeZone?: string): { 
 /** Wiersz dokumentu: ikona rodzaju, tytuł ze znaczkiem autora, sygnatura, status, ważność, data dodania. */
 export function DocRow({
   doc,
+  drive,
   today,
   hint,
   author,
@@ -257,6 +288,8 @@ export function DocRow({
   right,
 }: {
   doc: DocItem;
+  /** Link Dysku Google bieżącej wersji (dokument-link) — ikona rodzaju pliku Google. */
+  drive?: DriveLink | null;
   today: string;
   hint?: string;
   author?: AccountPerson;
@@ -283,7 +316,7 @@ export function DocRow({
       style={({ pressed }) => [styles.row, { borderColor: p.border, backgroundColor: pressed ? p.border : checked ? p.selected : 'transparent' }]}
     >
       {checked !== undefined ? <Text style={{ color: checked ? p.accent : p.muted, fontSize: 20 }}>{checked ? '☑' : '☐'}</Text> : null}
-      <Text style={{ fontSize: 18 }}>{DOC_ICON[doc.kind]}</Text>
+      <Text style={{ fontSize: 18 }}>{documentIcon(doc.kind, drive, DOC_ICON)}</Text>
       <View style={{ flex: 1, gap: 2 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
           <Text style={{ color: p.fg, fontSize: 15, flexShrink: 1 }} numberOfLines={2}>
