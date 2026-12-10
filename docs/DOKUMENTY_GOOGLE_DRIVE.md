@@ -78,6 +78,20 @@ Poza zakresem: dwukierunkowe lustro całych istniejących folderów Dysku, przes
 4. Czy `headRevisionId` / `version` zmienia się przy każdej edycji Google Doc (wtedy zbyt wiele wersji → łączenie zmian w oknie np. 30 min, jak `delaySec` pluginów).
 5. Ekran zgody „niezweryfikowana aplikacja” z samym `drive.file` (niewrażliwy) — czy znika ostrzeżenie dla tej osobnej zgody.
 
+### Stan G1 (10.12.2026): kod PoC gotowy, przebieg na prawdziwym Google czeka na konfigurację projektu Google Cloud
+
+Kod: migracja `*_v1x_drive_accounts.sql` (`drive_accounts` — konto, zakresy, `changes_token`, `channel`, dziennik PoC w `sync_state`; token w Vault `drive_account:<id>` przez `drive_secret_set/get`; na razie bez `pull_changes`, klient czyta własne wiersze przez RLS), Edge Function `drive` (trasy w nagłówku `supabase/functions/drive/index.ts`), Deno-free `_shared/drive.ts` (testy `tools/edge-tests/src/drive.test.ts`), `authorizationUrl(…, scopes)` i `googleConfig(callback)` wspólne z kalendarzem, web `lib/drive.ts` (`driveCall`, `pickDriveFiles` — Picker, token tylko w pamięci) i strona `/dev/drive` (`components/drive-lab.tsx`, 404 w produkcji) z przyciskami pod pytania 1–5.
+
+**Konfiguracja (jednorazowo, projekt Google Cloud „Task Planner”):**
+1. APIs & Services → Library: włączyć **Google Drive API** i **Google Picker API**.
+2. Google Auth Platform → Data access: dodać zakres `…/auth/drive.file` (niewrażliwy).
+3. Clients → klient OAuth (Web) → Authorized redirect URIs: `http://127.0.0.1:54521/functions/v1/drive/oauth/callback` (lokalnie) i `https://sakjrlpfbclcjlnpjcrt.supabase.co/functions/v1/drive/oauth/callback` (chmura).
+4. Credentials → Create credentials → API key: ograniczenie API = Google Picker API, ograniczenie aplikacji = HTTP referrers `http://localhost:3000/*` (i później adres produkcji).
+5. Numer projektu (IAM & Admin → Settings → Project number) = app ID.
+6. Główny `.env.local`: `NEXT_PUBLIC_GOOGLE_PICKER_API_KEY`, `NEXT_PUBLIC_GOOGLE_APP_ID`.
+
+**Przebieg lokalny:** `npm run supabase -- migration up` (bez kasowania danych), `npm run serve --workspace tools/edge-tests` (prawdziwe usługi), `npm run web:local`, zalogować się, otworzyć `http://localhost:3000/dev/drive`. Pytania 1, 3, 4, 5 i „Pobierz zmiany” z pyt. 2 działają lokalnie; czas dotarcia powiadomienia (kanał `changes.watch`) wymaga publicznego HTTPS — migracja + `functions deploy drive` w chmurze i `npm run web` (web lokalnie, Supabase w chmurze). Wyniki → `docs/POC_WYNIKI.md`.
+
 ## 7. Ryzyka
 
 - Rewizje Google Docs przy edycji na żywo — zalew wersji (pyt. 4).

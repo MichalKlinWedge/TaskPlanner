@@ -34,11 +34,12 @@ export function admin(): SupabaseClient {
 /** Publiczny adres funkcji (lokalnie `SUPABASE_URL` to adres wewnątrz Dockera). */
 export const functionsUrl = () => (optionalEnv('FUNCTIONS_PUBLIC_URL') ?? `${env('SUPABASE_URL')}/functions/v1`).replace(/\/$/, '');
 
-export function googleConfig(): GoogleConfig {
+/** Klient OAuth Google (ten sam dla kalendarza i Dysku); `callback` = ścieżka powrotu po zgodzie. */
+export function googleConfig(callback = 'calendar-sync/google/callback'): GoogleConfig {
   return {
     clientId: env('GOOGLE_CLIENT_ID'),
     clientSecret: env('GOOGLE_CLIENT_SECRET'),
-    redirectUri: `${functionsUrl()}/calendar-sync/google/callback`,
+    redirectUri: `${functionsUrl()}/${callback}`,
     authUrl: optionalEnv('GOOGLE_AUTH_URL') ?? GOOGLE_DEFAULTS.authUrl,
     tokenUrl: optionalEnv('GOOGLE_TOKEN_URL') ?? GOOGLE_DEFAULTS.tokenUrl,
     revokeUrl: optionalEnv('GOOGLE_REVOKE_URL') ?? GOOGLE_DEFAULTS.revokeUrl,

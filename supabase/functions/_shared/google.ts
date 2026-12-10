@@ -65,7 +65,7 @@ export class GoogleError extends Error {
   }
 }
 
-async function failure(res: Response, what: string): Promise<GoogleError> {
+export async function failure(res: Response, what: string): Promise<GoogleError> {
   let reason = '';
   let message = `${what}: HTTP ${res.status}`;
   try {
@@ -78,12 +78,13 @@ async function failure(res: Response, what: string): Promise<GoogleError> {
   return new GoogleError(res.status, reason, message);
 }
 
-export function authorizationUrl(cfg: GoogleConfig, state: string, loginHint?: string): string {
+/** Adres zgody Google; `scopes` domyślnie kalendarz, Dysk (`drive`) podaje własne (`DRIVE_SCOPES`). */
+export function authorizationUrl(cfg: GoogleConfig, state: string, loginHint?: string, scopes: readonly string[] = GOOGLE_SCOPES): string {
   const q = new URLSearchParams({
     client_id: cfg.clientId,
     redirect_uri: cfg.redirectUri,
     response_type: 'code',
-    scope: GOOGLE_SCOPES.join(' '),
+    scope: scopes.join(' '),
     access_type: 'offline',
     // Bez `consent` ponowne połączenie nie daje nowego tokenu odświeżania.
     prompt: 'consent',

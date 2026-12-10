@@ -1,4 +1,5 @@
 [
+  {"version":"0.57.0.0","kind":"y","date":"2026-12-10","title":"Dysk Google — próba połączenia (dla deweloperów): konto Dysku z dostępem tylko do wskazanych plików, wybór plików przez Google, śledzenie zmian"},
   {"version":"0.56.4.0","kind":"w","date":"2026-12-10","title":"Dokumenty: linki z Dysku Google rozpoznawane — ikona i nazwa rodzaju („Arkusz Google”), bez „Zaloguj się” w tytule, link z aplikacji Dysku na telefonie od razu jako dokument projektu"},
   {"version":"0.56.3.0","kind":"w","date":"2026-12-10","title":"Szybkie szukanie zadań: F4 albo lupa w nagłówku — szuka w nazwie, opisie, osobach, tagach i datach, podświetla frazę, domyślnie tylko aktywne zadania, dalsze kryteria w „+ Filtr”"},
   {"version":"0.56.2.0","kind":"w","date":"2026-12-09","title":"Telefon: przyciski „wyżej / niżej / w głąb / w górę” przesuwają całe zaznaczenie na liście, z „Cofnij”"},
