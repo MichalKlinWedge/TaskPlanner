@@ -4,6 +4,8 @@
  * events.list z `syncToken` i stronicowaniem, watch, channels.stop; Etap 12: calendars.insert, events
  * insert/get/patch/delete z `If-Match` → 412, zajęty id → 409, usunięte → 410), plik ICS z ETag, usługa Web Push,
  * odbiorca webhooków pluginów (`/hooks/<nazwa>`, M21), GitLab REST API v4 pod `/gitlab/api/v4/…` (plugin I3),
+ * Dysk Google pod `/drive/v3/…` (etap G1: `drive.file` — aplikacja widzi tylko pliki z `drive.granted`, jak po wyborze
+ * w Google Picker albo utworzone przez nią; `driveEdit` = edycja „w Google” → nowa rewizja i wpis w zmianach).
  * Gemini API pod `/gemini/v1beta/…` (asystent AI: klucz w `x-goog-api-key`, zły klucz → 400 `INVALID_ARGUMENT`).
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
@@ -105,6 +107,17 @@ const overlaps = (ev: FakeEvent, min: number, max: number) => {
   return e > min && s < max;
 };
 
+export interface FakeDriveFile {
+  id: string;
+  name: string;
+  mimeType: string;
+  parents?: string[];
+  version: number;
+  headRevisionId?: string;
+  modifiedTime: string;
+  trashed?: boolean;
+}
+
 export class FakeServices {
   private server: Server | null = null;
   version = 0;
@@ -128,6 +141,16 @@ export class FakeServices {
   hookReplies = new Map<string, { status: number; headers?: Record<string, string>; delayMs?: number; body?: string; location?: string }>();
   /** Strony dla `link-preview` (Etap 10): `/pages/<nazwa>`; `delayMs` — odpowiedź po czasie. */
   pages = new Map<string, { status?: number; headers?: Record<string, string>; body?: string | Buffer; delayMs?: number }>();
+  /** Dysk Google (G1): pliki, dostęp aplikacji (`granted`), rewizje, zmiany (indeks = numer strony), kanały, żądania. */
+  drive = {
+    files: new Map<string, FakeDriveFile>(),
+    granted: new Set<string>(),
+    revisions: new Map<string, { id: string; modifiedTime: string }[]>(),
+    changes: [] as { fileId: string; time: string }[],
+    channels: [] as { id: string; address: string; token: string; pageToken: string; expiration: number }[],
+    stopped: [] as string[],
+    requests: [] as { method: string; path: string }[],
+  };
   /** GitLab (plugin I3): jeden projekt `grupa/projekt` (id 77), token `glpat-test-token`; `gitlabStatus` — wymuszona odpowiedź. */
   gitlab = {
     projectId: 77,
@@ -280,6 +303,69 @@ export class FakeServices {
     return t;
   }
 
+  /** Plik na Dysku; `granted` = aplikacja ma do niego dostęp (`drive.file`). */
+  driveFile(file: Omit<FakeDriveFile, 'version' | 'modifiedTime'> & { version?: number }, granted = true): FakeDriveFile {
+    const f: FakeDriveFile = { version: 1, modifiedTime: new Date().toISOString(), ...file };
+    if (!f.mimeType.startsWith('application/vnd.google-apps.')) f.headRevisionId = `${f.id}-r1`;
+    this.drive.files.set(f.id, f);
+    this.drive.revisions.set(f.id, [{ id: f.headRevisionId ?? '1', modifiedTime: f.modifiedTime }]);
+    if (granted) this.drive.granted.add(f.id);
+    return f;
+  }
+
+  /** Edycja pliku „w Google”: nowa wersja, rewizja i wpis w `changes`. */
+  driveEdit(id: string): FakeDriveFile {
+    const f = this.drive.files.get(id)!;
+    f.version++;
+    f.modifiedTime = new Date().toISOString();
+    if (f.headRevisionId) f.headRevisionId = `${f.id}-r${f.version}`;
+    this.drive.revisions.get(id)!.push({ id: f.headRevisionId ?? String(f.version), modifiedTime: f.modifiedTime });
+    this.drive.changes.push({ fileId: id, time: f.modifiedTime });
+    return f;
+  }
+
+  private driveApi(req: IncomingMessage, res: ServerResponse, path: string, url: URL, raw: Buffer) {
+    const d = this.drive;
+    d.requests.push({ method: req.method ?? '', path });
+    if (!this.authorized(req)) return send(res, 401, { error: { code: 401, message: 'Invalid Credentials', errors: [{ reason: 'authError' }] } });
+    const notFound = (id: string) => send(res, 404, { error: { code: 404, message: `File not found: ${id}.`, errors: [{ reason: 'notFound' }] } });
+    const view = (f: FakeDriveFile) => ({ ...f, version: String(f.version), webViewLink: `https://docs.google.com/x/d/${f.id}/edit` });
+    if (path === '/changes/startPageToken') return send(res, 200, { startPageToken: String(d.changes.length + 1) });
+    if (path === '/changes' && req.method === 'GET') {
+      const from = Number(url.searchParams.get('pageToken')) - 1;
+      // `drive.file`: zmiany tylko plików, do których aplikacja ma dostęp.
+      const changes = d.changes.slice(from).filter((c) => d.granted.has(c.fileId)).map((c) => ({ changeType: 'file', time: c.time, removed: false, fileId: c.fileId, file: view(d.files.get(c.fileId)!) }));
+      return send(res, 200, { changes, newStartPageToken: String(d.changes.length + 1) });
+    }
+    if (path === '/changes/watch') {
+      const body = JSON.parse(raw.toString() || '{}');
+      d.channels.push({ id: body.id, address: body.address, token: body.token, pageToken: url.searchParams.get('pageToken') ?? '', expiration: body.expiration });
+      return send(res, 200, { kind: 'api#channel', id: body.id, resourceId: `res-${body.id}`, expiration: String(body.expiration) });
+    }
+    if (path === '/channels/stop') {
+      d.stopped.push(JSON.parse(raw.toString() || '{}').id);
+      return send(res, 204);
+    }
+    if (path === '/files' && req.method === 'POST') {
+      const body = JSON.parse(raw.toString() || '{}');
+      const f = this.driveFile({ id: `nowy${String(d.files.size).padStart(10, '0')}`, name: body.name, mimeType: body.mimeType, parents: body.parents });
+      d.changes.push({ fileId: f.id, time: f.modifiedTime });
+      return send(res, 200, view(f));
+    }
+    if (path === '/files' && req.method === 'GET') {
+      const parent = /^'([^']+)' in parents/.exec(url.searchParams.get('q') ?? '')?.[1];
+      const files = [...d.files.values()].filter((f) => d.granted.has(f.id) && !f.trashed && f.parents?.includes(parent ?? ''));
+      return send(res, 200, { files: files.map(view) });
+    }
+    const m = /^\/files\/([^/]+)(\/revisions)?$/.exec(path);
+    if (m && req.method === 'GET') {
+      const f = d.files.get(m[1]!);
+      if (!f || !d.granted.has(f.id)) return notFound(m[1]!);
+      return m[2] ? send(res, 200, { revisions: d.revisions.get(f.id) }) : send(res, 200, view(f));
+    }
+    return send(res, 404, { error: { code: 404, message: `nie ma ${req.method} ${path}` } });
+  }
+
   private gitlabApi(req: IncomingMessage, res: ServerResponse, path: string, url: URL, raw: Buffer) {
     const g = this.gitlab;
     const method = req.method ?? 'GET';
@@ -376,6 +462,8 @@ export class FakeServices {
       return send(res, reply.status, reply.body ?? { ok: reply.status < 300 }, { ...(reply.location && { location: reply.location }), ...reply.headers });
     }
 
+    if (path.startsWith('/drive/v3/')) return this.driveApi(req, res, path.slice('/drive/v3'.length), url, body);
+
     if (path.startsWith('/gemini/v1beta/')) return this.geminiApi(req, res, path.slice('/gemini/v1beta'.length), url, body);
 
     if (path.startsWith('/gitlab/api/v4/')) return this.gitlabApi(req, res, path.slice('/gitlab/api/v4'.length), url, body);
@@ -419,14 +507,16 @@ export class FakeServices {
       if (p.get('grant_type') === 'authorization_code') {
         this.counts.exchange++;
         const code = p.get('code');
-        if (code !== 'good-code' && code !== 'no-calendar-scope' && code !== 'read-only-code') return send(res, 400, { error: 'invalid_grant' });
+        if (code !== 'good-code' && code !== 'no-calendar-scope' && code !== 'read-only-code' && code !== 'drive-code') return send(res, 400, { error: 'invalid_grant' });
         const idPayload = Buffer.from(JSON.stringify({ email: this.email })).toString('base64url');
         return send(res, 200, {
           access_token: this.issueAccessToken(),
           expires_in: this.expiresIn,
           refresh_token: 'rt-1',
           id_token: `eyJhbGciOiJub25lIn0.${idPayload}.sig`,
-          scope: code === 'good-code'
+          scope: code === 'drive-code'
+            ? 'openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/drive.file'
+            : code === 'good-code'
             ? 'openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/calendar.app.created'
             : code === 'read-only-code'
               ? 'openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/calendar.readonly'

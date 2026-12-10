@@ -102,6 +102,7 @@ async function main() {
     GOOGLE_TOKEN_URL: `${fake}/token`,
     GOOGLE_REVOKE_URL: `${fake}/revoke`,
     GOOGLE_API_BASE: `${fake}/calendar/v3`,
+    DRIVE_API_BASE: `${fake}/drive/v3`,
     GOOGLE_ALLOW_HTTP_WEBHOOK: '1',
     PUSH_ALLOW_HTTP: '1',
     LINK_PREVIEW_TEST_HOSTS: `host.docker.internal:${FAKE_PORT}`,
