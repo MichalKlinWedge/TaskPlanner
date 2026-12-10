@@ -302,6 +302,7 @@ export default function RootLayout() {
             <Stack.Screen name="tag/[id]" options={{ title: 'Tag' }} />
             <Stack.Screen name="filter/[id]" options={{ title: 'Filtr' }} />
             <Stack.Screen name="search" options={{ title: 'Szukaj' }} />
+            <Stack.Screen name="task-search" options={{ title: 'Szukaj zadań' }} />
             <Stack.Screen name="notifications" options={{ title: 'Powiadomienia' }} />
             <Stack.Screen name="trash" options={{ title: 'Kosz' }} />
             <Stack.Screen name="workspaces" options={{ title: 'Przestrzenie i listy' }} />

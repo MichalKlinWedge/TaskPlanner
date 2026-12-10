@@ -72,6 +72,8 @@ export interface TaskRowProps {
   highlights?: readonly (readonly [number, number])[];
   /** Przed otwarciem szczegółów (np. zapamiętanie w „ostatnio otwieranych” wyszukiwarki). */
   onOpen?: () => void;
+  /** Dodatkowe wiersze pod szarym opisem (szukanie zadań: gdzie pasuje fraza). */
+  details?: ReactNode;
 }
 
 /**
@@ -180,7 +182,7 @@ export const RowsInteractive = createContext(true);
 /** Przytrzymanie zaznacza tylko tam, gdzie jest pasek akcji (`TaskSections`); gdzie indziej dotknięcie zawsze otwiera zadanie. */
 export const RowsSelectable = createContext(false);
 
-export const TaskRow = memo(function TaskRow({ task, today, showDate = true, listName, lateMin = 0, onToday, onLater, depth = 0, progress, collapsed, onCollapse, virtualDate, habitDone, tagNames, tagItems, columns, highlights, onOpen }: TaskRowProps) {
+export const TaskRow = memo(function TaskRow({ task, today, showDate = true, listName, lateMin = 0, onToday, onLater, depth = 0, progress, collapsed, onCollapse, virtualDate, habitDone, tagNames, tagItems, columns, highlights, onOpen, details }: TaskRowProps) {
   const tagBubbles = columns?.includes('tags') ? (tagItems ?? (tagNames ?? []).map((name) => ({ id: name, name, color: null }))) : [];
   const p = usePalette();
   const actions = useTaskActions();
@@ -316,6 +318,7 @@ export const TaskRow = memo(function TaskRow({ task, today, showDate = true, lis
             {rest}
           </Text>
         ) : null}
+        {details}
       </View>
       {/* Przy zaznaczaniu puste miejsce zamiast oka — kolumny zostają pod nagłówkiem. */}
       {selecting ? <View style={{ width: EYE_WIDTH }} /> : <EyeButton taskId={task.id} title={task.title} onPress={onOpen} />}

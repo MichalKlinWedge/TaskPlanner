@@ -123,7 +123,7 @@ export function HeaderRight() {
       {target?.params === null ? null : <QuickAddHeaderButton onPress={() => openQuickAdd(target?.params ?? { listId: targetInbox(data, workspaceId)?.id })} />}
       <FocusChip />
       <WorkspaceSwitcher />
-      <Pressable accessibilityRole="button" accessibilityLabel="Szukaj" hitSlop={4} onPress={() => router.push('/search')} style={styles.icon}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Szukaj zadań" hitSlop={4} onPress={() => router.push('/task-search')} style={styles.icon}>
         <Text style={{ color: p.fg, fontSize: 19 }}>⌕</Text>
       </Pressable>
       <NotificationBell />
