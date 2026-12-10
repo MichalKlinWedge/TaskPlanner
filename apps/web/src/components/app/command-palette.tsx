@@ -71,6 +71,7 @@ export const AVAILABLE_COMMANDS = new Set([
   "workspace.switch",
   "app.theme",
   "app.search",
+  "app.task_search",
   "app.palette",
   "app.shortcuts",
 ]);

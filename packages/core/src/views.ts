@@ -576,7 +576,11 @@ export function filterChips(query: FilterQuery, names: { lists?: ReadonlyMap<str
   if (query.priorities) chips.push({ field: 'priorities', label: `Priorytet: ${query.priorities.map((p) => PRIORITY[p].label.toLowerCase()).join(', ')}` });
   if (query.lists) chips.push({ field: 'lists', label: `Lista: ${name(names.lists, query.lists)}` });
   if (query.workspaces) chips.push({ field: 'workspaces', label: `Przestrzeń: ${name(names.workspaces, query.workspaces)}` });
-  if (query.statuses) chips.push({ field: 'statuses', label: `Status: ${query.statuses.map((s) => TASK_STATUS[s].toLowerCase()).join(', ')}` });
+  if (query.statuses) {
+    // Dokładnie otwarte statusy = „aktywne” (domyślny warunek szybkiego szukania).
+    const active = query.statuses.length === 3 && !query.statuses.includes('done') && !query.statuses.includes('cancelled');
+    chips.push({ field: 'statuses', label: `Status: ${active ? 'aktywne' : query.statuses.map((s) => TASK_STATUS[s].toLowerCase()).join(', ')}` });
+  }
   if (query.assignees) {
     const people = query.assignees.map((id) => (id === ASSIGNEE_CREATOR ? ASSIGNEE_CREATOR_LABEL.toLowerCase() : (names.assignees?.get(id) ?? '?')));
     chips.push({ field: 'assignees', label: `Odpowiedzialny: ${people.join(', ')}` });

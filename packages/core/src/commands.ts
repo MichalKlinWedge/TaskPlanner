@@ -47,6 +47,7 @@ export const COMMANDS: readonly Command[] = [
   { id: 'workspace.switch', kind: 'action', label: 'Przełącz przestrzeń', keywords: ['kontekst'] },
   { id: 'app.theme', kind: 'action', label: 'Motyw ciemny / jasny', keywords: ['dark', 'light', 'tryb'] },
   { id: 'app.search', kind: 'action', label: 'Szukaj', keys: ['/'] },
+  { id: 'app.task_search', kind: 'action', label: 'Szukaj zadań', keys: ['F4'], keywords: ['lupa', 'znajdź', 'wyszukaj', 'opis', 'uczestnik', 'data'] },
   { id: 'app.palette', kind: 'action', label: 'Paleta poleceń', keys: ['Ctrl+K'] },
   { id: 'app.shortcuts', kind: 'action', label: 'Lista skrótów', keys: ['?'] },
 ];

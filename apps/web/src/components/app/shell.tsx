@@ -45,6 +45,7 @@ import { ReminderPopup } from "./reminder-popup";
 import { DocumentPanel } from "./document-panel";
 import { TaskPanel } from "./task-panel";
 import { TaskActionsProvider, useTaskActions } from "./task-item";
+import { FOCUS_SEARCH_EVENT, SearchIcon, TaskSearchView } from "./task-search";
 import { Select, Splash } from "./ui";
 import { FilterEmptyContext, InboxView, ListView, OverdueView, TodayView, TomorrowView, TrashView, UndatedView, UpcomingView } from "./views";
 
@@ -497,6 +498,8 @@ export function Shell({
       <DeliveryLogScreen />
     ) : route.view === "notifications" ? (
       <NotificationsScreen />
+    ) : route.view === "search" ? (
+      <TaskSearchView data={data} ctx={ctx} />
     ) : route.view === "changelog" ? (
       <ChangelogScreen />
     ) : route.view === "trash" ? (
@@ -563,6 +566,12 @@ export function Shell({
     { route: { view: "trash" }, icon: "🗑️", label: "Kosz" },
   ];
   const rail = collapsed && !peek;
+  // F4 / lupa: widok szukania; gdy już otwarty — fokus w polu (zaznaczona fraza do nadpisania).
+  const openTaskSearch = () => {
+    setPeek(false);
+    if (route.view === "search") window.dispatchEvent(new Event(FOCUS_SEARCH_EVENT));
+    else navigate({ view: "search" });
+  };
   const openQuickFromHeader = () => {
     setPeek(false);
     setQuickOpen(true);
@@ -589,9 +598,27 @@ export function Shell({
           navigate={navigate}
           openQuick={() => setQuickOpen(true)}
           openPalette={setPalette}
+          openSearch={openTaskSearch}
           openShortcuts={() => setShortcutsOpen(true)}
           toggleSidebar={() => setCollapsed(!collapsed)}
         />
+        {headerSlot && route.view !== "focus"
+          ? createPortal(
+              <button
+                type="button"
+                onClick={openTaskSearch}
+                title="Szukaj zadań (F4)"
+                aria-label="Szukaj zadań"
+                aria-current={route.view === "search" ? "page" : undefined}
+                className="flex shrink-0 items-center gap-1.5 rounded-md border border-[var(--line)] px-2 py-1 text-sm text-[var(--muted)] outline-none hover:bg-[var(--hover)] hover:text-[var(--foreground)] focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                data-testid="header-search"
+              >
+                <SearchIcon />
+                <kbd className="hidden rounded bg-[var(--hover)] px-1.5 text-xs font-normal md:inline">F4</kbd>
+              </button>,
+              headerSlot,
+            )
+          : null}
         {headerSlot && route.view !== "focus"
           ? createPortal(
               <button
@@ -1077,6 +1104,7 @@ function Keyboard({
   navigate,
   openQuick,
   openPalette,
+  openSearch,
   openShortcuts,
   toggleSidebar,
 }: {
@@ -1086,6 +1114,7 @@ function Keyboard({
   navigate: (route: Route) => void;
   openQuick: () => void;
   openPalette: (mode: PaletteMode) => void;
+  openSearch: () => void;
   openShortcuts: () => void;
   toggleSidebar: () => void;
 }) {
@@ -1106,6 +1135,12 @@ function Keyboard({
       if (ctrl && event.key.toLowerCase() === "k") {
         event.preventDefault();
         if (!blocked) openPalette("all");
+        return;
+      }
+      // F4 — szukanie zadań, także z pola tekstowego (klawisz funkcyjny niczego nie wpisuje).
+      if (event.key === "F4" && !ctrl && !event.altKey) {
+        event.preventDefault();
+        if (!blocked) openSearch();
         return;
       }
       if (blocked || ctrl || event.altKey || isTyping(event.target)) return;
@@ -1166,7 +1201,7 @@ function Keyboard({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [blocked, selected, setSelected, navigate, openQuick, openPalette, openShortcuts, toggleSidebar, openTask, openTaskId, openTaskMode, focusTaskId, bulk, focusOn]);
+  }, [blocked, selected, setSelected, navigate, openQuick, openPalette, openSearch, openShortcuts, toggleSidebar, openTask, openTaskId, openTaskMode, focusTaskId, bulk, focusOn]);
 
   return null;
 }
@@ -1267,6 +1302,7 @@ function PaletteHost({
       "workspace.switch": () => setMode("workspace"),
       "list.new_project": () => then(() => navigate({ view: "manage" })),
       "app.search": () => setMode("search"),
+      "app.task_search": () => then(() => navigate({ view: "search" })),
       "app.palette": () => setMode("all"),
       "app.shortcuts": () => then(openShortcuts),
       "app.theme": () =>

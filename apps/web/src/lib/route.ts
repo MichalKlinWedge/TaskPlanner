@@ -32,6 +32,8 @@ export type Route =
   | { view: "settings"; id?: string }
   | { view: "deliveries" }
   | { view: "notifications" }
+  /** Szybkie szukanie zadań (F4, lupa w nagłówku). */
+  | { view: "search" }
   | { view: "changelog" };
 
 /** Strona startowa: po zalogowaniu (pusty `#`) i po kliknięciu „Task Planner” w nagłówku. */
@@ -56,6 +58,7 @@ export function parseRoute(hash: string): Route {
     case "people":
     case "deliveries":
     case "notifications":
+    case "search":
     case "changelog":
       return { view };
     case "list":
